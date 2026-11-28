@@ -14,6 +14,10 @@ class TaxonomyRepository(Protocol):
 
     async def get(self, taxonomy_id: UUID) -> Taxonomy | None: ...
 
+    async def save(self, taxonomy: Taxonomy) -> None:
+        """Stores the taxonomy's current metadata, countries and active version."""
+        ...
+
     async def list(self, *, country: str | None = None, slug: str | None = None) -> list[Taxonomy]:
         """By name then id. `country`: the taxonomies applying to it, those for every
         country included."""

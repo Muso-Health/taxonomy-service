@@ -11,15 +11,24 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from apps.api.app import create_app
 from config.container import Container
+from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
 from tests.apps.api.conftest import AUTH, NOW, TEAM, entra_verifier
+from tests.support import OID, bearer
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-async def api(db_engine: AsyncEngine) -> AsyncIterator[httpx.AsyncClient]:
-    container = Container(entra_verifier(), PostgresPersistence(db_engine))
+def membership() -> InMemoryMembership:
+    return InMemoryMembership()
+
+
+@pytest.fixture
+async def api(
+    db_engine: AsyncEngine, membership: InMemoryMembership
+) -> AsyncIterator[httpx.AsyncClient]:
+    container = Container(entra_verifier(), PostgresPersistence(db_engine), membership=membership)
     transport = httpx.ASGITransport(app=create_app(container))
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test", headers=AUTH
@@ -94,3 +103,37 @@ async def test_writes_to_a_validated_version_are_refused(
     assert draft["version"] == 2
     copy = await _json(await api.get(f"/taxonomies/{tid}/versions/2"), 200)
     assert [t["code"] for t in copy["terms"]] == ["A"]
+
+
+async def test_submit_sign_and_guard_on_postgres(
+    api: httpx.AsyncClient, membership: InMemoryMembership
+) -> None:
+    membership.grant(OID, UUID(TEAM))
+    membership.grant("second", UUID(TEAM))
+    created = await _json(
+        await api.post(
+            "/taxonomies",
+            json={
+                "name": "T",
+                "countries": ["ML", "CI"],
+                "content_owner_team_id": TEAM,
+                "required_signatures": 2,
+            },
+        ),
+        201,
+    )
+    tid = created["taxonomy"]["id"]
+    submitted = await _json(await api.post(f"/taxonomies/{tid}/versions/1/submit"), 200)
+    assert [s["signer_oid"] for s in submitted["stage"]["signatures"]] == [OID]
+    assert submitted["stage"]["countries"] == ["CI", "ML"]
+    patch = await api.patch(f"/taxonomies/{tid}", json={"countries": ["SN"]})
+    assert patch.status_code == 409
+    assert (await api.post(f"/taxonomies/{tid}/versions/1/signatures")).status_code == 409
+    signed = await _json(
+        await api.post(f"/taxonomies/{tid}/versions/1/signatures", headers=bearer("second")),
+        200,
+    )
+    assert signed["status"] == "validated"
+    stored = await _json(await api.get(f"/taxonomies/{tid}/versions/1/validation"), 200)
+    assert stored == signed
+    await _json(await api.patch(f"/taxonomies/{tid}", json={"countries": ["SN"]}), 200)

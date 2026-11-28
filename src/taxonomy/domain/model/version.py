@@ -1,7 +1,7 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
-from enum import Enum, StrEnum
+from enum import StrEnum
 from uuid import UUID, uuid4
 
 from taxonomy.domain.errors import (
@@ -18,7 +18,9 @@ from taxonomy.domain.errors import (
 )
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.validation import CONTENT_OWNER, Signature, ValidationStage
-from taxonomy.domain.model.values import Field, required_text
+from taxonomy.domain.model.values import UNSET, Field, Unset, required_text
+
+__all__ = ["UNSET", "Unset"]  # re-exported: term edits use them
 
 
 class VersionStatus(StrEnum):
@@ -28,15 +30,6 @@ class VersionStatus(StrEnum):
 
 
 OPEN_STATUSES = frozenset({VersionStatus.DRAFT, VersionStatus.IN_VALIDATION})
-
-
-class Unset(Enum):
-    """An edit argument left out (distinct from None, which moves a term to the root)."""
-
-    UNSET = "UNSET"
-
-
-UNSET = Unset.UNSET
 
 
 @dataclass(frozen=True, slots=True)

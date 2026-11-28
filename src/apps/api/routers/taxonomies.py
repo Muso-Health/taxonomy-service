@@ -10,9 +10,11 @@ from apps.api.schemas import (
     TaxonomyIn,
     TaxonomyList,
     TaxonomyOut,
+    TaxonomyPatch,
     TermIn,
     TermOut,
     TermPatch,
+    ValidationOut,
     VersionContentOut,
     VersionList,
     VersionOut,
@@ -23,15 +25,20 @@ from config.container import (
     build_edit_term,
     build_get_active_content,
     build_get_taxonomy,
+    build_get_validation,
     build_get_version_content,
     build_list_taxonomies,
     build_list_versions,
     build_open_draft,
     build_remove_term,
+    build_sign_version,
+    build_submit_version,
+    build_update_taxonomy,
 )
 from taxonomy.application.queries import GetVersion, ListTaxonomies
-from taxonomy.application.taxonomies import CreateTaxonomy, OpenDraft
+from taxonomy.application.taxonomies import CreateTaxonomy, OpenDraft, UpdateTaxonomy
 from taxonomy.application.terms import AddTerm, EditTerm, RemoveTerm
+from taxonomy.application.validation import GetValidation, SignVersion, SubmitVersion
 from taxonomy.domain.model.version import UNSET
 
 router = APIRouter(prefix="/taxonomies", tags=["taxonomies"])
@@ -188,3 +195,80 @@ async def remove_term(
         RemoveTerm(actor=actor.id, taxonomy_id=taxonomy_id, version=version, term_id=term_id),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch(
+    "/{taxonomy_id}",
+    responses={
+        403: {"description": "The caller does not cover the content owner team"},
+        409: {"description": "Team or countries while a version is in validation; slug used"},
+    },
+)
+async def update_taxonomy(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, body: TaxonomyPatch
+) -> TaxonomyOut:
+    sent = body.model_fields_set
+    taxonomy = await container.run(
+        build_update_taxonomy,
+        UpdateTaxonomy(
+            actor=actor.id,
+            taxonomy_id=taxonomy_id,
+            slug=body.slug if "slug" in sent else UNSET,
+            name=body.name if body.name is not None else UNSET,
+            description=body.description if body.description is not None else UNSET,
+            countries=frozenset(body.countries) if body.countries is not None else UNSET,
+            content_owner_team_id=(
+                body.content_owner_team_id if body.content_owner_team_id is not None else UNSET
+            ),
+            required_signatures=(
+                body.required_signatures if body.required_signatures is not None else UNSET
+            ),
+        ),
+    )
+    return TaxonomyOut.of(taxonomy)
+
+
+# Validation: the single content_owner stage.
+
+
+@router.get("/{taxonomy_id}/versions/{version}/validation")
+async def get_validation(
+    container: ContainerDep, _: CurrentActor, taxonomy_id: UUID, version: int
+) -> ValidationOut:
+    view = await container.query(build_get_validation, GetValidation(taxonomy_id, version))
+    return ValidationOut.of(view)
+
+
+@router.post(
+    "/{taxonomy_id}/versions/{version}/submit",
+    responses={
+        403: {"description": "The caller does not cover the content owner team"},
+        409: {"description": "Not a draft"},
+    },
+)
+async def submit_version(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int
+) -> ValidationOut:
+    """Opens the validation; the draft's author signs at once when covering the team."""
+    view = await container.run(
+        build_submit_version,
+        SubmitVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
+    )
+    return ValidationOut.of(view)
+
+
+@router.post(
+    "/{taxonomy_id}/versions/{version}/signatures",
+    responses={
+        403: {"description": "The caller does not cover the stage's team"},
+        409: {"description": "Not in validation, or already signed by the caller"},
+    },
+)
+async def sign_version(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int
+) -> ValidationOut:
+    view = await container.run(
+        build_sign_version,
+        SignVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
+    )
+    return ValidationOut.of(view)

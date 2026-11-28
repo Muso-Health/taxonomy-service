@@ -1,9 +1,17 @@
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
-from taxonomy.domain.errors import InvalidValue
-from taxonomy.domain.model.values import country_code, country_codes, required_text, slug
+from taxonomy.domain.errors import InvalidValue, ValidationInProgress
+from taxonomy.domain.model.values import (
+    UNSET,
+    Unset,
+    country_code,
+    country_codes,
+    required_text,
+    slug,
+)
 
 
 @dataclass(eq=False, slots=True)
@@ -56,6 +64,45 @@ class Taxonomy:
             updated_at=now,
             required_signatures=required_signatures,
         )
+
+    def revise(
+        self,
+        *,
+        now: datetime,
+        validation_in_progress: bool,
+        slug: str | Unset | None = UNSET,
+        name: str | Unset = UNSET,
+        description: str | Unset = UNSET,
+        countries: Iterable[str] | Unset = UNSET,
+        content_owner_team_id: UUID | Unset = UNSET,
+        required_signatures: int | Unset = UNSET,
+    ) -> None:
+        """Changes what is given, all or nothing. While a version of the taxonomy is in
+        validation its stage holds a snapshot of the team and countries: they cannot change
+        (no re-pointing in v1)."""
+        changes: dict[str, object] = {
+            key: value
+            for key, value in {
+                "slug": slug,
+                "name": name,
+                "description": description,
+                "countries": countries,
+                "content_owner_team_id": content_owner_team_id,
+                "required_signatures": required_signatures,
+            }.items()
+            if not isinstance(value, Unset)
+        }
+        revised = replace(self, **changes, updated_at=now)  # type: ignore[arg-type]
+        moves_owner = (
+            revised.content_owner_team_id != self.content_owner_team_id
+            or revised.countries != self.countries
+        )
+        if validation_in_progress and moves_owner:
+            raise ValidationInProgress()
+        for field in ("slug", "name", "description", "countries", "content_owner_team_id"):
+            setattr(self, field, getattr(revised, field))
+        self.required_signatures = revised.required_signatures
+        self.updated_at = now
 
     def applies_to(self, country: str) -> bool:
         """No countries means every country."""

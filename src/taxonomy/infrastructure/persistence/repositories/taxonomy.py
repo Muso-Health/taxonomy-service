@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Row, exists, insert, or_, select
+from sqlalchemy import Row, delete, exists, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -39,6 +39,32 @@ class SqlTaxonomyRepository:
             if violated_constraint(error) == "uq_taxonomy_slug":
                 raise SlugAlreadyUsed(taxonomy.slug) from None
             raise
+        if taxonomy.countries:
+            await self._conn.execute(
+                insert(tc),
+                [{"taxonomy_id": taxonomy.id, "country": c} for c in sorted(taxonomy.countries)],
+            )
+
+    async def save(self, taxonomy: Taxonomy) -> None:
+        try:
+            await self._conn.execute(
+                update(t)
+                .where(t.c.id == taxonomy.id)
+                .values(
+                    slug=taxonomy.slug,
+                    name=taxonomy.name,
+                    description=taxonomy.description,
+                    content_owner_team_id=taxonomy.content_owner_team_id,
+                    active_version_id=taxonomy.active_version_id,
+                    updated_at=taxonomy.updated_at,
+                    required_signatures=taxonomy.required_signatures,
+                )
+            )
+        except IntegrityError as error:
+            if violated_constraint(error) == "uq_taxonomy_slug":
+                raise SlugAlreadyUsed(taxonomy.slug) from None
+            raise
+        await self._conn.execute(delete(tc).where(tc.c.taxonomy_id == taxonomy.id))
         if taxonomy.countries:
             await self._conn.execute(
                 insert(tc),

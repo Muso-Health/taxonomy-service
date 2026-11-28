@@ -10,6 +10,11 @@ class InMemoryMembership:
     def __init__(self) -> None:
         # (oid, team) -> the granted countries; None: every country.
         self._grants: dict[tuple[str, UUID], frozenset[str] | None] = {}
+        self._everywhere: set[str] = set()
+
+    def grant_every_team(self, oid: str) -> None:
+        """Every team, every country (the local dev personas)."""
+        self._everywhere.add(oid)
 
     def grant(self, oid: str, team_id: UUID, countries: Iterable[str] | None = None) -> None:
         self._grants[(oid, team_id)] = frozenset(countries) if countries is not None else None
@@ -18,6 +23,8 @@ class InMemoryMembership:
         self._grants.pop((oid, team_id), None)
 
     async def covers(self, oid: str, team_id: UUID, countries: Set[str]) -> bool:
+        if oid in self._everywhere:
+            return True
         key = (oid, team_id)
         if key not in self._grants:
             return False

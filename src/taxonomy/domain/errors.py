@@ -58,6 +58,13 @@ class TermNotFound(NotFound):
         super().__init__(f"no term {term_id} in this version")
 
 
+class ValidationInProgress(Conflict):
+    def __init__(self) -> None:
+        super().__init__(
+            "a version is in validation: the content owner team and the countries cannot change"
+        )
+
+
 class Forbidden(DomainError):
     """The caller may not do this."""
 

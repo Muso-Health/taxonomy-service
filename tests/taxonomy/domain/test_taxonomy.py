@@ -2,9 +2,9 @@ from uuid import uuid4
 
 import pytest
 
-from taxonomy.domain.errors import InvalidValue
+from taxonomy.domain.errors import InvalidValue, ValidationInProgress
 from taxonomy.domain.model.taxonomy import Taxonomy
-from tests.taxonomy.domain.builders import NOW, TEAM, a_taxonomy
+from tests.taxonomy.domain.builders import LATER, NOW, TEAM, a_taxonomy
 
 
 def test_a_new_taxonomy_has_no_active_version_and_its_timestamps() -> None:
@@ -68,3 +68,48 @@ def test_one_signature_is_required_by_default() -> None:
 def test_at_least_one_signature_is_required() -> None:
     with pytest.raises(InvalidValue):
         a_taxonomy(required_signatures=0)
+
+
+def test_revising_changes_what_is_given_and_the_update_time() -> None:
+    taxonomy = a_taxonomy()
+    other = uuid4()
+    taxonomy.revise(
+        now=LATER,
+        validation_in_progress=False,
+        name=" New ",
+        countries=frozenset({"ci"}),
+        content_owner_team_id=other,
+        required_signatures=2,
+        slug=None,
+    )
+    assert (taxonomy.name, taxonomy.countries, taxonomy.content_owner_team_id) == (
+        "New",
+        frozenset({"CI"}),
+        other,
+    )
+    assert (taxonomy.required_signatures, taxonomy.slug, taxonomy.updated_at) == (2, None, LATER)
+    assert taxonomy.description == "Diagnoses"
+
+
+def test_team_and_countries_are_frozen_while_a_version_is_in_validation() -> None:
+    taxonomy = a_taxonomy()
+    with pytest.raises(ValidationInProgress):
+        taxonomy.revise(now=LATER, validation_in_progress=True, content_owner_team_id=uuid4())
+    with pytest.raises(ValidationInProgress):
+        taxonomy.revise(now=LATER, validation_in_progress=True, countries=frozenset())
+    assert (taxonomy.content_owner_team_id, taxonomy.countries) == (TEAM, frozenset({"ML"}))
+    taxonomy.revise(
+        now=LATER,
+        validation_in_progress=True,
+        name="Renamed",
+        countries=frozenset({"ml"}),
+        content_owner_team_id=TEAM,
+    )
+    assert taxonomy.name == "Renamed"
+
+
+def test_a_revision_is_validated_before_anything_changes() -> None:
+    taxonomy = a_taxonomy()
+    with pytest.raises(InvalidValue):
+        taxonomy.revise(now=LATER, validation_in_progress=False, name="X", required_signatures=0)
+    assert taxonomy.name == "ICD-10"

@@ -3,10 +3,13 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from taxonomy.application.authorization import ensure_content_owner
 from taxonomy.application.lookups import existing_taxonomy, existing_version
 from taxonomy.application.ports.clock import Clock
+from taxonomy.application.ports.membership import Membership
 from taxonomy.domain.model.taxonomy import Taxonomy
-from taxonomy.domain.model.version import TaxonomyVersion, VersionSummary
+from taxonomy.domain.model.values import UNSET, Unset
+from taxonomy.domain.model.version import TaxonomyVersion, VersionStatus, VersionSummary
 from taxonomy.domain.repositories import TaxonomyRepository, TaxonomyVersionRepository
 
 
@@ -96,3 +99,51 @@ class OpenDraftHandler:
         )
         await self._versions.add(draft)
         return draft.summary()
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateTaxonomy:
+    """Only what is given changes; `slug=None` clears the slug."""
+
+    actor: str
+    taxonomy_id: UUID
+    slug: str | Unset | None = UNSET
+    name: str | Unset = UNSET
+    description: str | Unset = UNSET
+    countries: frozenset[str] | Unset = UNSET
+    content_owner_team_id: UUID | Unset = UNSET
+    required_signatures: int | Unset = UNSET
+
+
+class UpdateTaxonomyHandler:
+    """The caller must cover the CURRENT content owner team. The team and countries cannot
+    change while a version is in validation (its stage holds their snapshot)."""
+
+    def __init__(
+        self,
+        taxonomies: TaxonomyRepository,
+        versions: TaxonomyVersionRepository,
+        membership: Membership,
+        clock: Clock,
+    ) -> None:
+        self._taxonomies = taxonomies
+        self._versions = versions
+        self._membership = membership
+        self._clock = clock
+
+    async def __call__(self, command: UpdateTaxonomy) -> Taxonomy:
+        taxonomy = await existing_taxonomy(self._taxonomies, command.taxonomy_id)
+        await ensure_content_owner(self._membership, command.actor, taxonomy)
+        summaries = await self._versions.summaries(taxonomy.id)
+        taxonomy.revise(
+            now=self._clock.now(),
+            validation_in_progress=any(s.status is VersionStatus.IN_VALIDATION for s in summaries),
+            slug=command.slug,
+            name=command.name,
+            description=command.description,
+            countries=command.countries,
+            content_owner_team_id=command.content_owner_team_id,
+            required_signatures=command.required_signatures,
+        )
+        await self._taxonomies.save(taxonomy)
+        return taxonomy

@@ -10,6 +10,7 @@ from apps.api.app import create_app
 from config.container import Container
 from taxonomy.application.ports.persistence import Repositories
 from taxonomy.infrastructure.acl.entra import EntraTokenVerifier
+from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from tests.support import CLIENT_ID, ISSUER, SCOPE, TENANT, StaticKeySource, sign, valid_claims
 
 TEAM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -31,8 +32,13 @@ AUTH = {"Authorization": f"Bearer {sign(valid_claims(exp=4_102_444_800))}"}
 
 
 @pytest.fixture
-def container() -> Container:
-    return Container.in_memory(token_verifier=entra_verifier())
+def membership() -> InMemoryMembership:
+    return InMemoryMembership()
+
+
+@pytest.fixture
+def container(membership: InMemoryMembership) -> Container:
+    return Container.in_memory(token_verifier=entra_verifier(), membership=membership)
 
 
 @pytest.fixture

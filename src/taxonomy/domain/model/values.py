@@ -1,12 +1,22 @@
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import Enum
 
 from taxonomy.domain.errors import InvalidValue
 
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
 _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_SLUG = 100
+
+
+class Unset(Enum):
+    """An argument left out of a partial change (distinct from None, which may be a value)."""
+
+    UNSET = "UNSET"
+
+
+UNSET = Unset.UNSET
 
 
 def required_text(value: str, what: str) -> str:

@@ -48,3 +48,8 @@ class StaticKeySource:
         public = _KEY.public_key()
         jwk = jwt.algorithms.RSAAlgorithm.to_jwk(public, as_dict=True)
         return PyJWK({**jwk, "kid": "test-key", "alg": "RS256", "use": "sig"})
+
+
+def bearer(oid: str = OID) -> dict[str, str]:
+    """Headers authenticating as `oid` (a long-lived token signed by the test key)."""
+    return {"Authorization": f"Bearer {sign(valid_claims(oid=oid, exp=4_102_444_800))}"}

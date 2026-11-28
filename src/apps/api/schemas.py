@@ -7,6 +7,7 @@ from pydantic import Field as Pydantic
 
 from taxonomy.application.queries import TermNode, VersionContent
 from taxonomy.application.taxonomies import CreatedTaxonomy
+from taxonomy.application.validation import ValidationView
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.values import Field
 from taxonomy.domain.model.version import Term, VersionStatus, VersionSummary
@@ -41,6 +42,27 @@ class TaxonomyIn(BaseModel):
     required_signatures: int = Pydantic(
         default=1, ge=1, description="Signatures the content_owner stage needs"
     )
+
+
+class TaxonomyPatch(BaseModel):
+    """Only the members sent change. `slug: null` clears the slug; the other members cannot
+    be null. The team and countries cannot change while a version is in validation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str | None = None
+    name: str | None = None
+    description: str | None = None
+    countries: list[str] | None = None
+    content_owner_team_id: UUID | None = None
+    required_signatures: int | None = Pydantic(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _only_slug_is_nullable(self) -> Self:
+        for name in self.model_fields_set - {"slug"}:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
 
 
 class TaxonomyOut(BaseModel):
@@ -194,3 +216,48 @@ class VersionContentOut(VersionOut):
     def of_content(cls, content: VersionContent) -> Self:
         summary = VersionOut.of(content.version)
         return cls(**summary.model_dump(), terms=[TermNodeOut.of(n) for n in content.terms])
+
+
+class SignatureOut(BaseModel):
+    signer_oid: str
+    signed_at: datetime
+
+
+class StageOut(BaseModel):
+    id: UUID
+    role: str
+    team_id: UUID = Pydantic(description="Snapshot of the content owner team at submission")
+    countries: list[str] = Pydantic(description="Snapshot of the countries; empty: every country")
+    required_signatures: int
+    opened_at: datetime
+    signatures: list[SignatureOut]
+
+
+class ValidationOut(BaseModel):
+    taxonomy_id: UUID
+    version: int
+    status: VersionStatus
+    validated_at: datetime | None
+    stage: StageOut
+
+    @classmethod
+    def of(cls, view: ValidationView) -> Self:
+        stage = view.stage
+        return cls(
+            taxonomy_id=view.version.taxonomy_id,
+            version=view.version.version,
+            status=view.version.status,
+            validated_at=view.version.validated_at,
+            stage=StageOut(
+                id=stage.id,
+                role=stage.role,
+                team_id=stage.team_id,
+                countries=sorted(stage.countries),
+                required_signatures=stage.required_signatures,
+                opened_at=stage.opened_at,
+                signatures=[
+                    SignatureOut(signer_oid=s.signer_oid, signed_at=s.signed_at)
+                    for s in stage.signatures
+                ],
+            ),
+        )

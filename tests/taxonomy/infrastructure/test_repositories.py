@@ -249,3 +249,31 @@ async def test_a_validation_and_its_signatures_round_trip(persistence: Persisten
     assert validated.validated_at == NOW
     assert validated.validation == loaded.validation
     assert [s.signer_oid for s in validated.validation.signatures] == ["author", "second"]
+
+
+async def test_a_taxonomy_change_is_saved(persistence: Persistence) -> None:
+    taxonomy = a_taxonomy(slug="first", countries=frozenset({"ML"}))
+    async with persistence.writing() as repos:
+        await repos.taxonomies.add(taxonomy)
+        await repos.taxonomies.add(a_taxonomy(slug="taken"))
+    taxonomy.revise(
+        now=NOW,
+        validation_in_progress=False,
+        slug="second",
+        countries=frozenset({"CI", "SN"}),
+        required_signatures=2,
+    )
+    async with persistence.writing() as repos:
+        await repos.taxonomies.save(taxonomy)
+    async with persistence.reading() as repos:
+        found = await repos.taxonomies.get(taxonomy.id)
+    assert found is not None
+    assert (found.slug, found.countries, found.required_signatures) == (
+        "second",
+        frozenset({"CI", "SN"}),
+        2,
+    )
+    taxonomy.revise(now=NOW, validation_in_progress=False, slug="taken")
+    with pytest.raises(SlugAlreadyUsed):
+        async with persistence.writing() as repos:
+            await repos.taxonomies.save(taxonomy)
