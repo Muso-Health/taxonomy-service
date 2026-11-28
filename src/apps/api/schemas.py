@@ -1,0 +1,189 @@
+from datetime import datetime
+from typing import Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import Field as Pydantic
+
+from taxonomy.application.queries import TermNode, VersionContent
+from taxonomy.application.taxonomies import CreatedTaxonomy
+from taxonomy.domain.model.taxonomy import Taxonomy
+from taxonomy.domain.model.values import Field
+from taxonomy.domain.model.version import Term, VersionStatus, VersionSummary
+
+
+class FieldBody(BaseModel):
+    """A label (key "label", lang "fr") or a free attribute ("definition", "inclusion",
+    "exclusion", "example"), language optional."""
+
+    key: str
+    lang: str | None = None
+    value: str
+
+    def to_domain(self) -> Field:
+        return Field(key=self.key, lang=self.lang, value=self.value)
+
+    @classmethod
+    def of(cls, field: Field) -> Self:
+        return cls(key=field.key, lang=field.lang, value=field.value)
+
+
+class TaxonomyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str | None = None
+    name: str
+    description: str = ""
+    countries: list[str] = Pydantic(
+        default_factory=list, description="ISO 3166-1 alpha-2 codes; empty: every country"
+    )
+    content_owner_team_id: UUID
+
+
+class TaxonomyOut(BaseModel):
+    id: UUID
+    slug: str | None
+    name: str
+    description: str
+    countries: list[str] = Pydantic(description="Sorted; empty: every country")
+    content_owner_team_id: UUID
+    active_version_id: UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, taxonomy: Taxonomy) -> Self:
+        return cls(
+            id=taxonomy.id,
+            slug=taxonomy.slug,
+            name=taxonomy.name,
+            description=taxonomy.description,
+            countries=sorted(taxonomy.countries),
+            content_owner_team_id=taxonomy.content_owner_team_id,
+            active_version_id=taxonomy.active_version_id,
+            created_at=taxonomy.created_at,
+            updated_at=taxonomy.updated_at,
+        )
+
+
+class TaxonomyList(BaseModel):
+    items: list[TaxonomyOut]
+
+
+class VersionOut(BaseModel):
+    id: UUID
+    taxonomy_id: UUID
+    version: int
+    label: str | None
+    status: VersionStatus
+    created_at: datetime
+    validated_at: datetime | None
+
+    @classmethod
+    def of(cls, summary: VersionSummary) -> Self:
+        return cls(
+            id=summary.id,
+            taxonomy_id=summary.taxonomy_id,
+            version=summary.version,
+            label=summary.label,
+            status=summary.status,
+            created_at=summary.created_at,
+            validated_at=summary.validated_at,
+        )
+
+
+class VersionList(BaseModel):
+    items: list[VersionOut]
+
+
+class CreatedTaxonomyOut(BaseModel):
+    taxonomy: TaxonomyOut
+    draft: VersionOut
+
+    @classmethod
+    def of(cls, created: CreatedTaxonomy) -> Self:
+        return cls(taxonomy=TaxonomyOut.of(created.taxonomy), draft=VersionOut.of(created.draft))
+
+
+class OpenDraftIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    copy_from_version: int | None = Pydantic(
+        default=None, description="Copy the term tree of this version of the taxonomy"
+    )
+    label: str | None = None
+
+
+class TermIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    parent_id: UUID | None = Pydantic(default=None, description="None: a root term")
+    position: int | None = Pydantic(default=None, description="None: after the last sibling")
+    fields: list[FieldBody] = Pydantic(default_factory=list)
+
+
+class TermPatch(BaseModel):
+    """Only the members sent change. `parent_id: null` moves the term to the root; the
+    other members cannot be null."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str | None = None
+    parent_id: UUID | None = None
+    position: int | None = None
+    fields: list[FieldBody] | None = None
+
+    @model_validator(mode="after")
+    def _only_parent_is_nullable(self) -> Self:
+        for name in ("code", "position", "fields"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+class TermOut(BaseModel):
+    id: UUID
+    parent_id: UUID | None
+    code: str
+    position: int
+    fields: list[FieldBody]
+
+    @classmethod
+    def of(cls, term: Term) -> Self:
+        return cls(
+            id=term.id,
+            parent_id=term.parent_id,
+            code=term.code,
+            position=term.position,
+            fields=[FieldBody.of(f) for f in term.fields],
+        )
+
+
+class TermNodeOut(BaseModel):
+    id: UUID
+    parent_id: UUID | None
+    code: str
+    position: int
+    fields: list[FieldBody]
+    children: list["TermNodeOut"]
+
+    @classmethod
+    def of(cls, node: TermNode) -> Self:
+        return cls(
+            id=node.id,
+            parent_id=node.parent_id,
+            code=node.code,
+            position=node.position,
+            fields=[FieldBody.of(f) for f in node.fields],
+            children=[TermNodeOut.of(c) for c in node.children],
+        )
+
+
+class VersionContentOut(VersionOut):
+    terms: list[TermNodeOut] = Pydantic(description="Root terms in order, each with its subtree")
+
+    @classmethod
+    def of_content(cls, content: VersionContent) -> Self:
+        summary = VersionOut.of(content.version)
+        return cls(**summary.model_dump(), terms=[TermNodeOut.of(n) for n in content.terms])

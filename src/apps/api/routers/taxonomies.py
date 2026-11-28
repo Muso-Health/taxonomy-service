@@ -1,0 +1,189 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Response, status
+
+from apps.api.dependencies import ContainerDep, CurrentActor
+from apps.api.schemas import (
+    CreatedTaxonomyOut,
+    OpenDraftIn,
+    TaxonomyIn,
+    TaxonomyList,
+    TaxonomyOut,
+    TermIn,
+    TermOut,
+    TermPatch,
+    VersionContentOut,
+    VersionList,
+    VersionOut,
+)
+from config.container import (
+    build_add_term,
+    build_create_taxonomy,
+    build_edit_term,
+    build_get_active_content,
+    build_get_taxonomy,
+    build_get_version_content,
+    build_list_taxonomies,
+    build_list_versions,
+    build_open_draft,
+    build_remove_term,
+)
+from taxonomy.application.queries import GetVersion, ListTaxonomies
+from taxonomy.application.taxonomies import CreateTaxonomy, OpenDraft
+from taxonomy.application.terms import AddTerm, EditTerm, RemoveTerm
+from taxonomy.domain.model.version import UNSET
+
+router = APIRouter(prefix="/taxonomies", tags=["taxonomies"])
+
+TermPath = "/{taxonomy_id}/versions/{version}/terms"
+
+
+# Reads: any valid token.
+
+
+@router.get("")
+async def list_taxonomies(
+    container: ContainerDep,
+    _: CurrentActor,
+    country: Annotated[
+        str | None, Query(description="ISO alpha-2; also lists every-country taxonomies")
+    ] = None,
+    slug: str | None = None,
+) -> TaxonomyList:
+    found = await container.query(build_list_taxonomies, ListTaxonomies(country, slug))
+    return TaxonomyList(items=[TaxonomyOut.of(t) for t in found])
+
+
+@router.get("/{taxonomy_id}")
+async def get_taxonomy(container: ContainerDep, _: CurrentActor, taxonomy_id: UUID) -> TaxonomyOut:
+    return TaxonomyOut.of(await container.query(build_get_taxonomy, taxonomy_id))
+
+
+@router.get("/{taxonomy_id}/versions")
+async def list_versions(container: ContainerDep, _: CurrentActor, taxonomy_id: UUID) -> VersionList:
+    found = await container.query(build_list_versions, taxonomy_id)
+    return VersionList(items=[VersionOut.of(v) for v in found])
+
+
+@router.get("/{taxonomy_id}/versions/{version}")
+async def get_version(
+    container: ContainerDep, _: CurrentActor, taxonomy_id: UUID, version: int
+) -> VersionContentOut:
+    content = await container.query(build_get_version_content, GetVersion(taxonomy_id, version))
+    return VersionContentOut.of_content(content)
+
+
+@router.get("/{taxonomy_id}/active", responses={404: {"description": "No active version"}})
+async def get_active(
+    container: ContainerDep, _: CurrentActor, taxonomy_id: UUID
+) -> VersionContentOut:
+    content = await container.query(build_get_active_content, taxonomy_id)
+    return VersionContentOut.of_content(content)
+
+
+# Draft editing: an authenticated user.
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_taxonomy(
+    container: ContainerDep, actor: CurrentActor, body: TaxonomyIn
+) -> CreatedTaxonomyOut:
+    created = await container.run(
+        build_create_taxonomy,
+        CreateTaxonomy(
+            actor=actor.id,
+            slug=body.slug,
+            name=body.name,
+            description=body.description,
+            countries=frozenset(body.countries),
+            content_owner_team_id=body.content_owner_team_id,
+        ),
+    )
+    return CreatedTaxonomyOut.of(created)
+
+
+@router.post(
+    "/{taxonomy_id}/drafts",
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"description": "A version is already open"}},
+)
+async def open_draft(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, body: OpenDraftIn
+) -> VersionOut:
+    draft = await container.run(
+        build_open_draft,
+        OpenDraft(
+            actor=actor.id,
+            taxonomy_id=taxonomy_id,
+            copy_from_version=body.copy_from_version,
+            label=body.label,
+        ),
+    )
+    return VersionOut.of(draft)
+
+
+@router.post(
+    TermPath,
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"description": "Not a draft, or the code is used"}},
+)
+async def add_term(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int, body: TermIn
+) -> TermOut:
+    term = await container.run(
+        build_add_term,
+        AddTerm(
+            actor=actor.id,
+            taxonomy_id=taxonomy_id,
+            version=version,
+            code=body.code,
+            parent_id=body.parent_id,
+            position=body.position,
+            fields=[f.to_domain() for f in body.fields],
+        ),
+    )
+    return TermOut.of(term)
+
+
+@router.patch(
+    TermPath + "/{term_id}", responses={409: {"description": "Not a draft, or the code is used"}}
+)
+async def edit_term(
+    container: ContainerDep,
+    actor: CurrentActor,
+    taxonomy_id: UUID,
+    version: int,
+    term_id: UUID,
+    body: TermPatch,
+) -> TermOut:
+    sent = body.model_fields_set
+    term = await container.run(
+        build_edit_term,
+        EditTerm(
+            actor=actor.id,
+            taxonomy_id=taxonomy_id,
+            version=version,
+            term_id=term_id,
+            code=body.code if body.code is not None else UNSET,
+            parent_id=body.parent_id if "parent_id" in sent else UNSET,
+            position=body.position if body.position is not None else UNSET,
+            fields=[f.to_domain() for f in body.fields] if body.fields is not None else UNSET,
+        ),
+    )
+    return TermOut.of(term)
+
+
+@router.delete(
+    TermPath + "/{term_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "Not a draft"}},
+)
+async def remove_term(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int, term_id: UUID
+) -> Response:
+    await container.run(
+        build_remove_term,
+        RemoveTerm(actor=actor.id, taxonomy_id=taxonomy_id, version=version, term_id=term_id),
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

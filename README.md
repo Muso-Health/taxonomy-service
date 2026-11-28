@@ -45,3 +45,24 @@ and up) and otherwise start a `postgres:14` container with testcontainers (Docke
 
 In dev mode the bearer tokens `dev-persona.admin`, `dev-persona.editor` and
 `dev-persona.reader` are accepted (no verification at all).
+
+## API
+
+Every route but `/health` needs a valid bearer token (401 otherwise). Errors: 404 unknown
+taxonomy/version/term (or no active version), 409 conflicts (writing to a non-draft version,
+a second open version, a used slug or term code), 422 invalid input.
+
+| Route | |
+| --- | --- |
+| `GET /health` | status and version |
+| `GET /me` | the caller (Entra oid) |
+| `GET /taxonomies?country=&slug=` | list; `country` includes every-country taxonomies |
+| `POST /taxonomies` | create, with its draft version 1 |
+| `GET /taxonomies/{id}` | metadata |
+| `GET /taxonomies/{id}/versions` | versions and their status |
+| `GET /taxonomies/{id}/versions/{version}` | the version's term tree |
+| `GET /taxonomies/{id}/active` | the active version's term tree |
+| `POST /taxonomies/{id}/drafts` | open the next draft, optionally `copy_from_version` |
+| `POST /taxonomies/{id}/versions/{version}/terms` | add a term to a draft |
+| `PATCH /taxonomies/{id}/versions/{version}/terms/{term_id}` | edit code, position, parent, fields |
+| `DELETE /taxonomies/{id}/versions/{version}/terms/{term_id}` | remove a term and its subtree |

@@ -1,5 +1,10 @@
+from collections.abc import Awaitable, Callable
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+from taxonomy.application.errors import NotFoundError
+from taxonomy.domain.errors import Conflict, Invalid, NotFound
 
 
 class NotAuthenticated(Exception):
@@ -15,5 +20,16 @@ async def _not_authenticated(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+def _status(code: int) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
+    async def handle(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=code)
+
+    return handle
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotAuthenticated, _not_authenticated)
+    app.add_exception_handler(Invalid, _status(422))
+    app.add_exception_handler(Conflict, _status(409))
+    app.add_exception_handler(NotFound, _status(404))
+    app.add_exception_handler(NotFoundError, _status(404))

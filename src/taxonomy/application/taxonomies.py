@@ -1,0 +1,92 @@
+"""Write use cases on taxonomies and their versions."""
+
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+from taxonomy.application.lookups import existing_taxonomy, existing_version
+from taxonomy.application.ports.clock import Clock
+from taxonomy.domain.model.taxonomy import Taxonomy
+from taxonomy.domain.model.version import TaxonomyVersion, VersionSummary
+from taxonomy.domain.repositories import TaxonomyRepository, TaxonomyVersionRepository
+
+
+@dataclass(frozen=True, slots=True)
+class CreateTaxonomy:
+    actor: str
+    slug: str | None
+    name: str
+    description: str
+    countries: frozenset[str]
+    content_owner_team_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class CreatedTaxonomy:
+    taxonomy: Taxonomy
+    draft: VersionSummary
+
+
+class CreateTaxonomyHandler:
+    """Creates the taxonomy and its first draft (version 1, an empty tree)."""
+
+    def __init__(
+        self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository, clock: Clock
+    ) -> None:
+        self._taxonomies = taxonomies
+        self._versions = versions
+        self._clock = clock
+
+    async def __call__(self, command: CreateTaxonomy) -> CreatedTaxonomy:
+        now = self._clock.now()
+        taxonomy = Taxonomy.create(
+            id=uuid4(),
+            slug=command.slug,
+            name=command.name,
+            description=command.description,
+            countries=command.countries,
+            content_owner_team_id=command.content_owner_team_id,
+            now=now,
+        )
+        draft = TaxonomyVersion.first_draft(id=uuid4(), taxonomy_id=taxonomy.id, now=now)
+        await self._taxonomies.add(taxonomy)
+        await self._versions.add(draft)
+        return CreatedTaxonomy(taxonomy=taxonomy, draft=draft.summary())
+
+
+@dataclass(frozen=True, slots=True)
+class OpenDraft:
+    actor: str
+    taxonomy_id: UUID
+    copy_from_version: int | None = None
+    label: str | None = None
+
+
+class OpenDraftHandler:
+    """Opens the next draft, refused while a version is open; optionally a copy of an
+    existing version's tree. The taxonomy is locked first, so concurrent openings queue."""
+
+    def __init__(
+        self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository, clock: Clock
+    ) -> None:
+        self._taxonomies = taxonomies
+        self._versions = versions
+        self._clock = clock
+
+    async def __call__(self, command: OpenDraft) -> VersionSummary:
+        await existing_taxonomy(self._taxonomies, command.taxonomy_id)
+        existing = await self._versions.summaries(command.taxonomy_id)
+        source = (
+            await existing_version(self._versions, command.taxonomy_id, command.copy_from_version)
+            if command.copy_from_version is not None
+            else None
+        )
+        draft = TaxonomyVersion.next_draft(
+            id=uuid4(),
+            taxonomy_id=command.taxonomy_id,
+            existing=existing,
+            now=self._clock.now(),
+            label=command.label,
+            copy_of=source,
+        )
+        await self._versions.add(draft)
+        return draft.summary()

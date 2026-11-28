@@ -1,0 +1,106 @@
+"""Read use cases. Any authenticated caller may read (checked at the edge)."""
+
+from dataclasses import dataclass
+from uuid import UUID
+
+from taxonomy.application.errors import NoActiveVersion
+from taxonomy.application.lookups import existing_taxonomy, existing_version
+from taxonomy.domain.model.taxonomy import Taxonomy
+from taxonomy.domain.model.values import Field
+from taxonomy.domain.model.version import TaxonomyVersion, VersionSummary
+from taxonomy.domain.repositories import TaxonomyRepository, TaxonomyVersionRepository
+
+
+@dataclass(frozen=True, slots=True)
+class TermNode:
+    id: UUID
+    parent_id: UUID | None
+    code: str
+    position: int
+    fields: tuple[Field, ...]
+    children: tuple["TermNode", ...]
+
+
+@dataclass(frozen=True, slots=True)
+class VersionContent:
+    version: VersionSummary
+    terms: tuple[TermNode, ...]
+
+
+def content_of(version: TaxonomyVersion) -> VersionContent:
+    def nodes(parent_id: UUID | None) -> tuple[TermNode, ...]:
+        return tuple(
+            TermNode(
+                id=t.id,
+                parent_id=t.parent_id,
+                code=t.code,
+                position=t.position,
+                fields=t.fields,
+                children=nodes(t.id),
+            )
+            for t in version.children_of(parent_id)
+        )
+
+    return VersionContent(version=version.summary(), terms=nodes(None))
+
+
+@dataclass(frozen=True, slots=True)
+class ListTaxonomies:
+    country: str | None = None
+    slug: str | None = None
+
+
+class ListTaxonomiesReader:
+    def __init__(self, taxonomies: TaxonomyRepository) -> None:
+        self._taxonomies = taxonomies
+
+    async def __call__(self, request: ListTaxonomies) -> list[Taxonomy]:
+        return await self._taxonomies.list(country=request.country, slug=request.slug)
+
+
+class GetTaxonomyReader:
+    def __init__(self, taxonomies: TaxonomyRepository) -> None:
+        self._taxonomies = taxonomies
+
+    async def __call__(self, taxonomy_id: UUID) -> Taxonomy:
+        return await existing_taxonomy(self._taxonomies, taxonomy_id)
+
+
+class ListVersionsReader:
+    def __init__(self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository) -> None:
+        self._taxonomies = taxonomies
+        self._versions = versions
+
+    async def __call__(self, taxonomy_id: UUID) -> list[VersionSummary]:
+        await existing_taxonomy(self._taxonomies, taxonomy_id)
+        return await self._versions.summaries(taxonomy_id)
+
+
+@dataclass(frozen=True, slots=True)
+class GetVersion:
+    taxonomy_id: UUID
+    version: int
+
+
+class GetVersionContentReader:
+    def __init__(self, versions: TaxonomyVersionRepository) -> None:
+        self._versions = versions
+
+    async def __call__(self, request: GetVersion) -> VersionContent:
+        version = await existing_version(self._versions, request.taxonomy_id, request.version)
+        return content_of(version)
+
+
+class GetActiveContentReader:
+    def __init__(self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository) -> None:
+        self._taxonomies = taxonomies
+        self._versions = versions
+
+    async def __call__(self, taxonomy_id: UUID) -> VersionContent:
+        taxonomy = await existing_taxonomy(self._taxonomies, taxonomy_id)
+        if taxonomy.active_version_id is None:
+            raise NoActiveVersion(taxonomy_id)
+        version = await self._versions.get_by_id(taxonomy.active_version_id)
+        if version is None:
+            raise NoActiveVersion(taxonomy_id)
+        return content_of(version)

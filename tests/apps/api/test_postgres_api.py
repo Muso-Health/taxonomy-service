@@ -1,0 +1,96 @@
+"""The API end to end on PostgreSQL: the same routes, the real adapters."""
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from apps.api.app import create_app
+from config.container import Container
+from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
+from tests.apps.api.conftest import AUTH, TEAM, entra_verifier
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+async def api(db_engine: AsyncEngine) -> AsyncIterator[httpx.AsyncClient]:
+    container = Container(entra_verifier(), PostgresPersistence(db_engine))
+    transport = httpx.ASGITransport(app=create_app(container))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test", headers=AUTH
+    ) as client:
+        yield client
+
+
+async def _json(response: httpx.Response, code: int) -> Any:
+    assert response.status_code == code, response.text
+    return response.json()
+
+
+async def test_create_edit_and_read_a_draft(api: httpx.AsyncClient) -> None:
+    created = await _json(
+        await api.post(
+            "/taxonomies",
+            json={"slug": "icd", "name": "ICD", "countries": ["ML"], "content_owner_team_id": TEAM},
+        ),
+        201,
+    )
+    tid = created["taxonomy"]["id"]
+    assert created["draft"]["version"] == 1
+    terms = f"/taxonomies/{tid}/versions/1/terms"
+    label = {"key": "label", "lang": "fr", "value": "Alpha"}
+    a = (await _json(await api.post(terms, json={"code": "A", "fields": [label]}), 201))["id"]
+    a1 = (await _json(await api.post(terms, json={"code": "A1", "parent_id": a}), 201))["id"]
+    await _json(await api.post(terms, json={"code": "B"}), 201)
+    assert (await api.post(terms, json={"code": "B"})).status_code == 409
+    await _json(await api.patch(f"{terms}/{a1}", json={"code": "A01", "position": 4}), 200)
+    assert (await api.delete(f"{terms}/{a}")).status_code == 204
+
+    content = await _json(await api.get(f"/taxonomies/{tid}/versions/1"), 200)
+    assert [(t["code"], t["children"]) for t in content["terms"]] == [("B", [])]
+    listed = await _json(await api.get("/taxonomies", params={"country": "CI"}), 200)
+    assert listed["items"] == []
+    assert (await api.get(f"/taxonomies/{tid}/active")).status_code == 404
+    assert (await api.post(f"/taxonomies/{tid}/drafts", json={})).status_code == 409
+
+
+async def test_writes_to_a_validated_version_are_refused(
+    api: httpx.AsyncClient, db_engine: AsyncEngine
+) -> None:
+    created = await _json(
+        await api.post("/taxonomies", json={"name": "T", "content_owner_team_id": TEAM}), 201
+    )
+    tid = created["taxonomy"]["id"]
+    terms = f"/taxonomies/{tid}/versions/1/terms"
+    a = (await _json(await api.post(terms, json={"code": "A"}), 201))["id"]
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE taxonomy_version SET status = 'validated', validated_at = now() "
+                "WHERE taxonomy_id = :t"
+            ),
+            {"t": tid},
+        )
+        await conn.execute(
+            text(
+                "UPDATE taxonomy SET active_version_id = "
+                "(SELECT id FROM taxonomy_version WHERE taxonomy_id = :t) WHERE id = :t"
+            ),
+            {"t": tid},
+        )
+    assert (await api.post(terms, json={"code": "B"})).status_code == 409
+    assert (await api.patch(f"{terms}/{a}", json={"code": "Z"})).status_code == 409
+    assert (await api.delete(f"{terms}/{a}")).status_code == 409
+    active = await _json(await api.get(f"/taxonomies/{tid}/active"), 200)
+    assert [t["code"] for t in active["terms"]] == ["A"]
+
+    draft = await _json(
+        await api.post(f"/taxonomies/{tid}/drafts", json={"copy_from_version": 1}), 201
+    )
+    assert draft["version"] == 2
+    copy = await _json(await api.get(f"/taxonomies/{tid}/versions/2"), 200)
+    assert [t["code"] for t in copy["terms"]] == ["A"]
