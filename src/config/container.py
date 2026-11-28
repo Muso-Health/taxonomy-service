@@ -4,6 +4,7 @@ Every use case goes through one of two entry points, so routers never open trans
 
     await container.run(build_add_term, command)      # a write: one transaction
     await container.query(build_get_taxonomy, request)  # a read: one read-only snapshot
+    await container.call(build_sign_version, command)  # read, ask membership, then write
 """
 
 import logging
@@ -50,13 +51,24 @@ _AUTH_LOG = logging.getLogger("taxonomy.auth")
 
 @dataclass(frozen=True, slots=True)
 class Services:
-    """What write use cases need besides the repositories."""
+    """What use cases running INSIDE one write transaction need besides the repositories.
+    Deliberately no membership: asking it (an HTTP call) there would hold row locks during
+    the call; such use cases go through `call` instead."""
 
     clock: Clock
+
+
+@dataclass(frozen=True, slots=True)
+class Dependencies:
+    """For use cases that run their own transactions (around a membership call)."""
+
+    persistence: Persistence
     membership: Membership
+    clock: Clock
 
 
 type WriteBuilder[C, R] = Callable[[Repositories, Services], Callable[[C], Awaitable[R]]]
+type CallBuilder[C, R] = Callable[[Dependencies], Callable[[C], Awaitable[R]]]
 type ReadBuilder[P, R] = Callable[[Repositories], Callable[[P], Awaitable[R]]]
 
 
@@ -108,9 +120,15 @@ class Container:
         )
 
     async def run[C, R](self, build: WriteBuilder[C, R], command: C) -> R:
-        services = Services(clock=self.clock, membership=self.membership)
+        services = Services(clock=self.clock)
         async with self.persistence.writing() as repos:
             return await build(repos, services)(command)
+
+    async def call[C, R](self, build: CallBuilder[C, R], command: C) -> R:
+        """For a use case asking membership (an HTTP call in production): it reads, asks
+        with no transaction open, then writes, through its own short transactions."""
+        dependencies = Dependencies(self.persistence, self.membership, self.clock)
+        return await build(dependencies)(command)
 
     async def query[P, R](self, build: ReadBuilder[P, R], request: P) -> R:
         async with self.persistence.reading() as repos:
@@ -186,10 +204,8 @@ def build_create_taxonomy(repos: Repositories, services: Services) -> CreateTaxo
     return CreateTaxonomyHandler(repos.taxonomies, repos.versions, services.clock)
 
 
-def build_update_taxonomy(repos: Repositories, services: Services) -> UpdateTaxonomyHandler:
-    return UpdateTaxonomyHandler(
-        repos.taxonomies, repos.versions, services.membership, services.clock
-    )
+def build_update_taxonomy(deps: Dependencies) -> UpdateTaxonomyHandler:
+    return UpdateTaxonomyHandler(deps.persistence, deps.membership, deps.clock)
 
 
 def build_open_draft(repos: Repositories, services: Services) -> OpenDraftHandler:
@@ -208,26 +224,20 @@ def build_remove_term(repos: Repositories, services: Services) -> RemoveTermHand
     return RemoveTermHandler(repos.versions)
 
 
-def build_submit_version(repos: Repositories, services: Services) -> SubmitVersionHandler:
-    return SubmitVersionHandler(
-        repos.taxonomies, repos.versions, services.membership, services.clock
-    )
+def build_submit_version(deps: Dependencies) -> SubmitVersionHandler:
+    return SubmitVersionHandler(deps.persistence, deps.membership, deps.clock)
 
 
-def build_sign_version(repos: Repositories, services: Services) -> SignVersionHandler:
-    return SignVersionHandler(repos.versions, services.membership, services.clock)
+def build_sign_version(deps: Dependencies) -> SignVersionHandler:
+    return SignVersionHandler(deps.persistence, deps.membership, deps.clock)
 
 
-def build_set_active_version(repos: Repositories, services: Services) -> SetActiveVersionHandler:
-    return SetActiveVersionHandler(
-        repos.taxonomies, repos.versions, services.membership, services.clock
-    )
+def build_set_active_version(deps: Dependencies) -> SetActiveVersionHandler:
+    return SetActiveVersionHandler(deps.persistence, deps.membership, deps.clock)
 
 
-def build_deprecate_version(repos: Repositories, services: Services) -> DeprecateVersionHandler:
-    return DeprecateVersionHandler(
-        repos.taxonomies, repos.versions, services.membership, services.clock
-    )
+def build_deprecate_version(deps: Dependencies) -> DeprecateVersionHandler:
+    return DeprecateVersionHandler(deps.persistence, deps.membership, deps.clock)
 
 
 def build_get_validation(repos: Repositories) -> GetValidationReader:

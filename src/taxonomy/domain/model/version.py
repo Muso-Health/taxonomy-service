@@ -298,9 +298,7 @@ class TaxonomyVersion:
     def sign(self, *, signer_oid: str, now: datetime, covers: bool) -> ValidationStage:
         """Rules, in order: the version is in validation; the signer covers the stage's team
         for its countries (`covers`, asked of the membership port); one signature per user."""
-        stage = self._validation
-        if self._status is not VersionStatus.IN_VALIDATION or stage is None:
-            raise VersionNotInValidation(self.version, self._status.value)
+        stage = self.ensure_signable()
         if not covers:
             raise SignerNotCovering(signer_oid)
         if stage.signed_by(signer_oid):
@@ -308,6 +306,13 @@ class TaxonomyVersion:
         self._add_signature(Signature(signer_oid, now))
         assert self._validation is not None
         return self._validation
+
+    def ensure_signable(self) -> ValidationStage:
+        """The open stage; VersionNotInValidation unless the version is in validation."""
+        stage = self._validation
+        if self._status is not VersionStatus.IN_VALIDATION or stage is None:
+            raise VersionNotInValidation(self.version, self._status.value)
+        return stage
 
     def _add_signature(self, signature: Signature) -> None:
         assert self._validation is not None

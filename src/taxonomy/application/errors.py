@@ -42,6 +42,17 @@ class MembershipUnavailable(MembershipError):
     503."""
 
 
+class ConcurrentChange(ApplicationError):
+    """What membership was checked against changed before the write: retry. The edge
+    answers 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "the taxonomy's content owner team or countries changed while membership was "
+            "checked: retry"
+        )
+
+
 class NoValidation(NotFoundError):
     def __init__(self, version: int) -> None:
         super().__init__(f"version {version} has not been submitted for validation")

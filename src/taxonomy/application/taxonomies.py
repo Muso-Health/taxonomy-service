@@ -3,10 +3,11 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from taxonomy.application.authorization import ensure_content_owner
+from taxonomy.application.authorization import Owner, ensure_content_owner
 from taxonomy.application.lookups import existing_taxonomy, existing_version
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
+from taxonomy.application.ports.persistence import Persistence
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.values import UNSET, Unset
 from taxonomy.domain.model.version import TaxonomyVersion, VersionStatus, VersionSummary
@@ -116,34 +117,35 @@ class UpdateTaxonomy:
 
 
 class UpdateTaxonomyHandler:
-    """The caller must cover the CURRENT content owner team. The team and countries cannot
-    change while a version is in validation (its stage holds their snapshot)."""
+    """The caller must cover the CURRENT content owner team (asked from a read, before the
+    write; the write re-checks that the owner did not change meanwhile). The team and
+    countries cannot change while a version is in validation (its stage holds their
+    snapshot)."""
 
-    def __init__(
-        self,
-        taxonomies: TaxonomyRepository,
-        versions: TaxonomyVersionRepository,
-        membership: Membership,
-        clock: Clock,
-    ) -> None:
-        self._taxonomies = taxonomies
-        self._versions = versions
+    def __init__(self, persistence: Persistence, membership: Membership, clock: Clock) -> None:
+        self._persistence = persistence
         self._membership = membership
         self._clock = clock
 
     async def __call__(self, command: UpdateTaxonomy) -> Taxonomy:
-        taxonomy = await existing_taxonomy(self._taxonomies, command.taxonomy_id)
-        await ensure_content_owner(self._membership, command.actor, taxonomy)
-        summaries = await self._versions.summaries(taxonomy.id)
-        taxonomy.revise(
-            now=self._clock.now(),
-            validation_in_progress=any(s.status is VersionStatus.IN_VALIDATION for s in summaries),
-            slug=command.slug,
-            name=command.name,
-            description=command.description,
-            countries=command.countries,
-            content_owner_team_id=command.content_owner_team_id,
-            required_signatures=command.required_signatures,
-        )
-        await self._taxonomies.save(taxonomy)
+        async with self._persistence.reading() as repos:
+            owner = Owner.of(await existing_taxonomy(repos.taxonomies, command.taxonomy_id))
+        await ensure_content_owner(self._membership, command.actor, owner)
+        async with self._persistence.writing() as repos:
+            taxonomy = await existing_taxonomy(repos.taxonomies, command.taxonomy_id)
+            owner.ensure_still(taxonomy)
+            summaries = await repos.versions.summaries(taxonomy.id)
+            taxonomy.revise(
+                now=self._clock.now(),
+                validation_in_progress=any(
+                    s.status is VersionStatus.IN_VALIDATION for s in summaries
+                ),
+                slug=command.slug,
+                name=command.name,
+                description=command.description,
+                countries=command.countries,
+                content_owner_team_id=command.content_owner_team_id,
+                required_signatures=command.required_signatures,
+            )
+            await repos.taxonomies.save(taxonomy)
         return taxonomy

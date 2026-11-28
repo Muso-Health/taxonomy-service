@@ -3,14 +3,16 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from taxonomy.application.authorization import ensure_content_owner
+from taxonomy.application.authorization import Owner, ensure_content_owner
 from taxonomy.application.errors import NoValidation
 from taxonomy.application.lookups import existing_taxonomy, existing_version
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
+from taxonomy.application.ports.persistence import Persistence
+from taxonomy.domain.errors import SignerNotCovering
 from taxonomy.domain.model.validation import ValidationStage
 from taxonomy.domain.model.version import TaxonomyVersion, VersionStatus, VersionSummary
-from taxonomy.domain.repositories import TaxonomyRepository, TaxonomyVersionRepository
+from taxonomy.domain.repositories import TaxonomyVersionRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,36 +36,37 @@ class SubmitVersion:
 
 class SubmitVersionHandler:
     """The caller must cover the content owner team for the taxonomy's countries. The draft's
-    author signs at once when the membership port says they cover the stage's team."""
+    author signs at once when the membership port says they cover it. Both are asked from a
+    read, before the write; the write re-checks the owner and (in the domain) the draft."""
 
-    def __init__(
-        self,
-        taxonomies: TaxonomyRepository,
-        versions: TaxonomyVersionRepository,
-        membership: Membership,
-        clock: Clock,
-    ) -> None:
-        self._taxonomies = taxonomies
-        self._versions = versions
+    def __init__(self, persistence: Persistence, membership: Membership, clock: Clock) -> None:
+        self._persistence = persistence
         self._membership = membership
         self._clock = clock
 
     async def __call__(self, command: SubmitVersion) -> ValidationView:
-        taxonomy = await existing_taxonomy(self._taxonomies, command.taxonomy_id)
-        await ensure_content_owner(self._membership, command.actor, taxonomy)
-        version = await existing_version(self._versions, command.taxonomy_id, command.version)
+        async with self._persistence.reading() as repos:
+            taxonomy = await existing_taxonomy(repos.taxonomies, command.taxonomy_id)
+            version = await existing_version(repos.versions, taxonomy.id, command.version)
+        owner = Owner.of(taxonomy)
+        await ensure_content_owner(self._membership, command.actor, owner)
         author = version.author_oid
         author_covers = (
             author is not None
             and version.status is VersionStatus.DRAFT
-            and await self._membership.covers(
-                author, taxonomy.content_owner_team_id, taxonomy.countries
+            and await self._membership.covers(author, owner.team_id, owner.countries)
+        )
+        async with self._persistence.writing() as repos:
+            taxonomy = await existing_taxonomy(repos.taxonomies, command.taxonomy_id)
+            owner.ensure_still(taxonomy)
+            version = await existing_version(repos.versions, taxonomy.id, command.version)
+            version.submit(
+                stage_id=uuid4(),
+                taxonomy=taxonomy,
+                now=self._clock.now(),
+                author_covers=author_covers,
             )
-        )
-        version.submit(
-            stage_id=uuid4(), taxonomy=taxonomy, now=self._clock.now(), author_covers=author_covers
-        )
-        await self._versions.save(version)
+            await repos.versions.save(version)
         return view_of(version)
 
 
@@ -75,26 +78,27 @@ class SignVersion:
 
 
 class SignVersionHandler:
-    """The caller signs the open stage. Coverage is checked against the stage's SNAPSHOT
-    team and countries, after the version is known to be in validation."""
+    """The caller signs the open stage. The rules keep their order: the version is in
+    validation (from a read), the caller covers the stage's SNAPSHOT team and countries
+    (asked with no transaction open), then the write re-checks the status and records the
+    signature, completing the stage when it is the last one needed."""
 
-    def __init__(
-        self, versions: TaxonomyVersionRepository, membership: Membership, clock: Clock
-    ) -> None:
-        self._versions = versions
+    def __init__(self, persistence: Persistence, membership: Membership, clock: Clock) -> None:
+        self._persistence = persistence
         self._membership = membership
         self._clock = clock
 
     async def __call__(self, command: SignVersion) -> ValidationView:
-        version = await existing_version(self._versions, command.taxonomy_id, command.version)
-        stage = version.validation
-        covers = (
-            stage is not None
-            and version.status is VersionStatus.IN_VALIDATION
-            and await self._membership.covers(command.actor, stage.team_id, stage.countries)
-        )
-        version.sign(signer_oid=command.actor, now=self._clock.now(), covers=covers)
-        await self._versions.save(version)
+        async with self._persistence.reading() as repos:
+            version = await existing_version(repos.versions, command.taxonomy_id, command.version)
+        stage = version.ensure_signable()
+        if not await self._membership.covers(command.actor, stage.team_id, stage.countries):
+            raise SignerNotCovering(command.actor)
+        async with self._persistence.writing() as repos:
+            version = await existing_version(repos.versions, command.taxonomy_id, command.version)
+            # A version has one stage for good: still in validation means the same snapshot.
+            version.sign(signer_oid=command.actor, now=self._clock.now(), covers=True)
+            await repos.versions.save(version)
         return view_of(version)
 
 

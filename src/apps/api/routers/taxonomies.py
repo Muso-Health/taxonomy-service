@@ -212,7 +212,7 @@ async def update_taxonomy(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, body: TaxonomyPatch
 ) -> TaxonomyOut:
     sent = body.model_fields_set
-    taxonomy = await container.run(
+    taxonomy = await container.call(
         build_update_taxonomy,
         UpdateTaxonomy(
             actor=actor.id,
@@ -254,7 +254,7 @@ async def submit_version(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int
 ) -> ValidationOut:
     """Opens the validation; the draft's author signs at once when covering the team."""
-    view = await container.run(
+    view = await container.call(
         build_submit_version,
         SubmitVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
     )
@@ -271,7 +271,7 @@ async def submit_version(
 async def sign_version(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int
 ) -> ValidationOut:
-    view = await container.run(
+    view = await container.call(
         build_sign_version,
         SignVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
     )
@@ -292,7 +292,7 @@ async def set_active_version(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, body: ActiveIn
 ) -> TaxonomyOut:
     """Promotes a validated version or rolls back to an earlier one; null clears."""
-    taxonomy = await container.run(
+    taxonomy = await container.call(
         build_set_active_version,
         SetActiveVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=body.version),
     )
@@ -309,7 +309,7 @@ async def set_active_version(
 async def deprecate_version(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int
 ) -> VersionOut:
-    summary = await container.run(
+    summary = await container.call(
         build_deprecate_version,
         DeprecateVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
     )

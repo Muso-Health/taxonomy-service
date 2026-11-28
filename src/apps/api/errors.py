@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from taxonomy.application.errors import (
+    ConcurrentChange,
     MembershipConfigurationError,
     MembershipUnavailable,
     NotAuthorized,
@@ -55,6 +56,7 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotFound, _status(404))
     app.add_exception_handler(Forbidden, _status(403))
     app.add_exception_handler(NotAuthorized, _status(403))
+    app.add_exception_handler(ConcurrentChange, _status(409))
     app.add_exception_handler(MembershipConfigurationError, _membership_misconfigured)
     app.add_exception_handler(MembershipUnavailable, _membership_unavailable)
     app.add_exception_handler(NotFoundError, _status(404))
