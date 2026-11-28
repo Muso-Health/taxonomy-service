@@ -1,12 +1,13 @@
 import asyncio
-import os
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from config.settings import Settings
+from taxonomy.infrastructure.persistence.engine import Database, build_database
 from taxonomy.infrastructure.persistence.schema import metadata
 
 config = context.config
@@ -17,16 +18,29 @@ if config.config_file_name is not None and config.attributes.get("configure_logg
 target_metadata = metadata
 
 
-def _database_url() -> str:
-    url = os.environ.get("TAXONOMY_DATABASE_URL") or config.get_main_option("sqlalchemy.url")
+def _database() -> Database:
+    """As the service connects: the Cloud SQL instance (TAXONOMY_CLOUDSQL_INSTANCE) or
+    TAXONOMY_DATABASE_URL; without either, sqlalchemy.url of alembic.ini (local fallback)."""
+    settings = Settings()
+    if settings.cloudsql_instance or settings.database_url:
+        return build_database(settings, poolclass=pool.NullPool)
+    url = config.get_main_option("sqlalchemy.url")
     if not url:
-        raise RuntimeError("Set TAXONOMY_DATABASE_URL or sqlalchemy.url in alembic.ini")
-    return url
+        raise RuntimeError(
+            "Set TAXONOMY_CLOUDSQL_INSTANCE, TAXONOMY_DATABASE_URL or sqlalchemy.url"
+        )
+    engine: AsyncEngine = create_async_engine(url, poolclass=pool.NullPool)
+    return Database(engine=engine)
+
+
+def _offline_url() -> str:
+    settings = Settings()
+    return settings.database_url or config.get_main_option("sqlalchemy.url") or ""
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=_database_url(),
+        url=_offline_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -43,12 +57,12 @@ def _run_sync(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    engine = create_async_engine(_database_url(), poolclass=pool.NullPool)
+    database = _database()
     try:
-        async with engine.connect() as connection:
+        async with database.engine.connect() as connection:
             await connection.run_sync(_run_sync)
     finally:
-        await engine.dispose()
+        await database.dispose()
 
 
 if context.is_offline_mode():

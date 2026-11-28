@@ -1,0 +1,19 @@
+# What `gcloud builds submit` (scripts/deploy/build.sh) uploads as the build context. The
+# Dockerfile reads pyproject.toml, README.md, src/, alembic.ini and migrations/; everything
+# else stays on the workstation (and .dockerignore filters again).
+.git/
+.gitignore
+.idea/
+.venv/
+venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+tests/
+docs/
+.env
+.env.*
+*.pem
+*.key

@@ -17,6 +17,8 @@ dependencies = [
     "asyncpg>=0.32.0",
     "alembic>=1.20.1",
     "pyjwt[crypto]>=2.15.1",
+    # Cloud Run: the database through the Cloud SQL Python Connector (TAXONOMY_CLOUDSQL_INSTANCE).
+    "cloud-sql-python-connector[asyncpg]>=1.23.0",
     # For the data catalog calls (later slices).
     "httpx>=0.28.1",
 ]

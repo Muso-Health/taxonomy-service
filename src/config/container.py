@@ -42,7 +42,7 @@ from taxonomy.infrastructure.acl.dev_personas import DEV_PERSONAS, DevTokenVerif
 from taxonomy.infrastructure.acl.entra import EntraTokenVerifier
 from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from taxonomy.infrastructure.memory.persistence import InMemoryPersistence
-from taxonomy.infrastructure.persistence.engine import build_engine
+from taxonomy.infrastructure.persistence.engine import build_database
 from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
 from taxonomy.infrastructure.time.system_clock import SystemClock
 
@@ -91,9 +91,11 @@ class Container:
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
         verifier = token_verifier_for(settings)
+        database = build_database(settings)
         persistence = PostgresPersistence(
-            build_engine(settings),
+            database.engine,
             readiness_timeout_seconds=settings.db_readiness_timeout_seconds,
+            on_close=database.dispose,
         )
         membership = membership_for(settings)
         return cls(

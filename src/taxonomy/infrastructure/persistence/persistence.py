@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from sqlalchemy import text
@@ -16,9 +16,16 @@ class PostgresPersistence:
     """Writes: one READ COMMITTED transaction, loaded rows locked FOR UPDATE. Reads: a
     read-only REPEATABLE READ transaction (one consistent snapshot)."""
 
-    def __init__(self, engine: AsyncEngine, *, readiness_timeout_seconds: float = 2.0) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        readiness_timeout_seconds: float = 2.0,
+        on_close: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         self._engine = engine
         self._readiness_timeout = readiness_timeout_seconds
+        self._on_close = on_close or engine.dispose
 
     @asynccontextmanager
     async def writing(self) -> AsyncIterator[Repositories]:
@@ -49,4 +56,4 @@ class PostgresPersistence:
         return True
 
     async def aclose(self) -> None:
-        await self._engine.dispose()
+        await self._on_close()

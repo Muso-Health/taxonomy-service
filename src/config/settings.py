@@ -13,8 +13,18 @@ MembershipProvider = Literal["catalog", "dev"]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TAXONOMY_", env_file=".env", extra="ignore")
 
-    # postgresql+asyncpg://user:password@host:port/database
+    # Local and tests: postgresql+asyncpg://user:password@host:port/database.
     database_url: str | None = None
+    # Cloud Run: the Cloud SQL instance connection name (project:region:instance). When set,
+    # the Cloud SQL Python Connector is used (with db_name, db_user, db_password) and
+    # database_url is ignored.
+    cloudsql_instance: str | None = Field(
+        default=None, pattern=r"^([^:\s]+:)?[^:\s]+:[^:\s]+:[^:\s]+$"
+    )
+    db_name: str | None = None
+    db_user: str | None = None
+    db_password: SecretStr | None = None
+    db_ip_type: Literal["public", "private", "psc"] = "public"
     db_pool_size: int = Field(default=2, ge=1, le=10)
     db_max_overflow: int = Field(default=3, ge=0, le=10)
     db_readiness_timeout_seconds: float = Field(default=2.0, gt=0)
