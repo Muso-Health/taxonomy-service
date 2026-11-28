@@ -5,13 +5,19 @@ from enum import Enum, StrEnum
 from uuid import UUID, uuid4
 
 from taxonomy.domain.errors import (
+    AlreadySigned,
     DuplicateTermCode,
     InvalidParent,
     InvalidValue,
+    SignerNotCovering,
     TermNotFound,
     VersionAlreadyOpen,
     VersionNotEditable,
+    VersionNotInValidation,
+    VersionNotSubmittable,
 )
+from taxonomy.domain.model.taxonomy import Taxonomy
+from taxonomy.domain.model.validation import CONTENT_OWNER, Signature, ValidationStage
 from taxonomy.domain.model.values import Field, required_text
 
 
@@ -59,6 +65,7 @@ class VersionSummary:
     status: VersionStatus
     created_at: datetime
     validated_at: datetime | None
+    author_oid: str | None = None
 
 
 class TaxonomyVersion:
@@ -68,16 +75,23 @@ class TaxonomyVersion:
     codes are unique; every parent is a term of this version and the tree has no cycle; only
     a draft is edited. At most one version of a taxonomy is open (draft or in validation):
     `next_draft` checks it against the existing versions, the store guarantees it.
+
+    Validation: `submit` opens the content_owner stage (draft -> in_validation), `sign` adds
+    signatures; the one completing the stage validates the version, for good. A draft has no
+    stage; a version in validation has an incomplete one; a validated version a complete one.
+    The status only changes through these methods.
     """
 
     __slots__ = (
+        "_status",
         "_terms",
+        "_validated_at",
+        "_validation",
+        "author_oid",
         "created_at",
         "id",
         "label",
-        "status",
         "taxonomy_id",
-        "validated_at",
         "version",
     )
 
@@ -91,19 +105,24 @@ class TaxonomyVersion:
         status: VersionStatus,
         created_at: datetime,
         validated_at: datetime | None,
+        author_oid: str | None = None,
+        validation: ValidationStage | None = None,
         terms: Iterable[Term] = (),
     ) -> None:
         if version < 1:
             raise InvalidValue("version numbers start at 1")
         if (status is VersionStatus.VALIDATED) != (validated_at is not None):
             raise InvalidValue("validated_at is set exactly when the version is validated")
+        _ensure_stage_matches(status, validation)
         self.id = id
         self.taxonomy_id = taxonomy_id
         self.version = version
         self.label = _label(label)
-        self.status = status
+        self._status = status
         self.created_at = created_at
-        self.validated_at = validated_at
+        self._validated_at = validated_at
+        self.author_oid = required_text(author_oid, "an author") if author_oid is not None else None
+        self._validation = validation
         self._terms: dict[UUID, Term] = {}
         for term in terms:
             self._ensure_code_free(term.code)
@@ -115,9 +134,17 @@ class TaxonomyVersion:
 
     @classmethod
     def first_draft(
-        cls, *, id: UUID, taxonomy_id: UUID, now: datetime, label: str | None = None
+        cls,
+        *,
+        id: UUID,
+        taxonomy_id: UUID,
+        now: datetime,
+        label: str | None = None,
+        author_oid: str | None = None,
     ) -> "TaxonomyVersion":
-        return cls.next_draft(id=id, taxonomy_id=taxonomy_id, existing=(), now=now, label=label)
+        return cls.next_draft(
+            id=id, taxonomy_id=taxonomy_id, existing=(), now=now, label=label, author_oid=author_oid
+        )
 
     @classmethod
     def next_draft(
@@ -129,9 +156,11 @@ class TaxonomyVersion:
         now: datetime,
         label: str | None = None,
         copy_of: "TaxonomyVersion | None" = None,
+        author_oid: str | None = None,
     ) -> "TaxonomyVersion":
         """The next draft: numbered after the highest existing version, refused while one is
-        open. `copy_of` (a version of the same taxonomy) gives it a copy of that tree."""
+        open. `copy_of` (a version of the same taxonomy) gives it a copy of that tree. The
+        author is who opened it (auto-signs on submission when covering)."""
         for summary in existing:
             if summary.status in OPEN_STATUSES:
                 raise VersionAlreadyOpen(summary.version)
@@ -147,10 +176,23 @@ class TaxonomyVersion:
             status=VersionStatus.DRAFT,
             created_at=now,
             validated_at=None,
+            author_oid=author_oid,
             terms=terms,
         )
 
     # Reading
+
+    @property
+    def status(self) -> VersionStatus:
+        return self._status
+
+    @property
+    def validated_at(self) -> datetime | None:
+        return self._validated_at
+
+    @property
+    def validation(self) -> ValidationStage | None:
+        return self._validation
 
     @property
     def is_open(self) -> bool:
@@ -198,7 +240,54 @@ class TaxonomyVersion:
             status=self.status,
             created_at=self.created_at,
             validated_at=self.validated_at,
+            author_oid=self.author_oid,
         )
+
+    # Validation
+
+    def submit(
+        self, *, stage_id: UUID, taxonomy: Taxonomy, now: datetime, author_covers: bool
+    ) -> ValidationStage:
+        """Opens the content_owner stage with a snapshot of the taxonomy's team, countries and
+        required signatures. `author_covers`: whether the author covers that team for those
+        countries; then the author signs at once (which may complete the stage)."""
+        if self._status is not VersionStatus.DRAFT:
+            raise VersionNotSubmittable(self.version, self._status.value)
+        if taxonomy.id != self.taxonomy_id:
+            raise InvalidValue("a version is submitted with its own taxonomy")
+        self._validation = ValidationStage(
+            id=stage_id,
+            role=CONTENT_OWNER,
+            team_id=taxonomy.content_owner_team_id,
+            countries=taxonomy.countries,
+            required_signatures=taxonomy.required_signatures,
+            opened_at=now,
+        )
+        self._status = VersionStatus.IN_VALIDATION
+        if author_covers and self.author_oid is not None:
+            self._add_signature(Signature(self.author_oid, now))
+        return self._validation
+
+    def sign(self, *, signer_oid: str, now: datetime, covers: bool) -> ValidationStage:
+        """Rules, in order: the version is in validation; the signer covers the stage's team
+        for its countries (`covers`, asked of the membership port); one signature per user."""
+        stage = self._validation
+        if self._status is not VersionStatus.IN_VALIDATION or stage is None:
+            raise VersionNotInValidation(self.version, self._status.value)
+        if not covers:
+            raise SignerNotCovering(signer_oid)
+        if stage.signed_by(signer_oid):
+            raise AlreadySigned(signer_oid)
+        self._add_signature(Signature(signer_oid, now))
+        assert self._validation is not None
+        return self._validation
+
+    def _add_signature(self, signature: Signature) -> None:
+        assert self._validation is not None
+        self._validation = self._validation.with_signature(signature)
+        if self._validation.is_complete:
+            self._status = VersionStatus.VALIDATED
+            self._validated_at = signature.signed_at
 
     # Editing (drafts only)
 
@@ -294,6 +383,17 @@ class TaxonomyVersion:
     def _next_position(self, parent_id: UUID | None) -> int:
         siblings = self.children_of(parent_id)
         return max((t.position for t in siblings), default=-1) + 1
+
+
+def _ensure_stage_matches(status: VersionStatus, stage: ValidationStage | None) -> None:
+    if status is VersionStatus.DRAFT:
+        if stage is not None:
+            raise InvalidValue("a draft has no validation stage")
+        return
+    if stage is None:
+        raise InvalidValue(f"a version {status.value} has a validation stage")
+    if (status is VersionStatus.VALIDATED) != stage.is_complete:
+        raise InvalidValue("a version is validated exactly when its stage has its signatures")
 
 
 def _label(label: str | None) -> str | None:

@@ -18,6 +18,7 @@ class CreateTaxonomy:
     description: str
     countries: frozenset[str]
     content_owner_team_id: UUID
+    required_signatures: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,7 +28,8 @@ class CreatedTaxonomy:
 
 
 class CreateTaxonomyHandler:
-    """Creates the taxonomy and its first draft (version 1, an empty tree)."""
+    """Creates the taxonomy and its first draft (version 1, an empty tree), authored by the
+    caller."""
 
     def __init__(
         self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository, clock: Clock
@@ -45,9 +47,12 @@ class CreateTaxonomyHandler:
             description=command.description,
             countries=command.countries,
             content_owner_team_id=command.content_owner_team_id,
+            required_signatures=command.required_signatures,
             now=now,
         )
-        draft = TaxonomyVersion.first_draft(id=uuid4(), taxonomy_id=taxonomy.id, now=now)
+        draft = TaxonomyVersion.first_draft(
+            id=uuid4(), taxonomy_id=taxonomy.id, now=now, author_oid=command.actor
+        )
         await self._taxonomies.add(taxonomy)
         await self._versions.add(draft)
         return CreatedTaxonomy(taxonomy=taxonomy, draft=draft.summary())
@@ -87,6 +92,7 @@ class OpenDraftHandler:
             now=self._clock.now(),
             label=command.label,
             copy_of=source,
+            author_oid=command.actor,
         )
         await self._versions.add(draft)
         return draft.summary()

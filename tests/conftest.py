@@ -64,7 +64,14 @@ async def session_engine(migrated_url: str) -> AsyncIterator[AsyncEngine]:
 
 
 # Every application table, children first. A table no migration has created yet is skipped.
-RESET = ["term", "taxonomy_country", "taxonomy_version", "taxonomy"]
+RESET = [
+    "validation_signature",
+    "validation_stage",
+    "term",
+    "taxonomy_country",
+    "taxonomy_version",
+    "taxonomy",
+]
 
 
 @pytest.fixture

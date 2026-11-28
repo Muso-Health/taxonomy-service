@@ -1,14 +1,12 @@
-from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from config.container import Container
-from taxonomy.application.ports.persistence import Repositories
-from taxonomy.domain.model.version import VersionStatus
-from tests.apps.api.conftest import TEAM, add_term, create, in_store
+from tests.apps.api.conftest import TEAM, add_term, create, through_validation
+from tests.support import OID
 
 # Creating a taxonomy
 
@@ -22,7 +20,9 @@ def test_creating_a_taxonomy_opens_draft_version_1(client: TestClient) -> None:
     assert taxonomy["countries"] == ["CI", "ML"]
     assert taxonomy["content_owner_team_id"] == TEAM
     assert taxonomy["active_version_id"] is None
+    assert taxonomy["required_signatures"] == 1
     assert taxonomy["created_at"] == taxonomy["updated_at"]
+    assert draft["author_oid"] == OID
     assert (draft["taxonomy_id"], draft["version"], draft["status"]) == (
         taxonomy["id"],
         1,
@@ -67,24 +67,11 @@ def test_invalid_taxonomies_are_422(client: TestClient, body: dict[str, Any]) ->
 
 
 def _validate(client: TestClient, container: Container, taxonomy_id: str, number: int) -> None:
-    async def validate(repos: Repositories) -> None:
-        version = await repos.versions.get(UUID(taxonomy_id), number)
-        assert version is not None
-        version.status = VersionStatus.VALIDATED
-        version.validated_at = datetime(2026, 11, 28, tzinfo=UTC)
-        await repos.versions.save(version)
-
-    in_store(client, container, validate)
+    through_validation(client, container, taxonomy_id, number, complete=True)
 
 
 def _submit(client: TestClient, container: Container, taxonomy_id: str, number: int) -> None:
-    async def submit(repos: Repositories) -> None:
-        version = await repos.versions.get(UUID(taxonomy_id), number)
-        assert version is not None
-        version.status = VersionStatus.IN_VALIDATION
-        await repos.versions.save(version)
-
-    in_store(client, container, submit)
+    through_validation(client, container, taxonomy_id, number, complete=False)
 
 
 def test_no_draft_opens_while_a_version_is_open(client: TestClient, container: Container) -> None:
@@ -105,6 +92,7 @@ def test_a_new_draft_takes_the_next_number(client: TestClient, container: Contai
     assert response.status_code == 201
     draft = response.json()
     assert (draft["version"], draft["status"], draft["label"]) == (2, "draft", "2027")
+    assert draft["author_oid"] == OID
     assert client.get(f"/taxonomies/{taxonomy_id}/versions/2").json()["terms"] == []
 
 
@@ -283,3 +271,12 @@ def test_writing_to_a_non_draft_version_is_refused(
     after = client.get(f"/taxonomies/{taxonomy_id}/versions/1").json()
     assert after == before
     assert after["status"] == status
+
+
+def test_required_signatures_is_set_on_creation(client: TestClient) -> None:
+    assert create(client, required_signatures=3)["taxonomy"]["required_signatures"] == 3
+    response = client.post(
+        "/taxonomies",
+        json={"name": "T", "content_owner_team_id": TEAM, "required_signatures": 0},
+    )
+    assert response.status_code == 422

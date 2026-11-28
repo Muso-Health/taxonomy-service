@@ -98,6 +98,7 @@ async def create_taxonomy(
             description=body.description,
             countries=frozenset(body.countries),
             content_owner_team_id=body.content_owner_team_id,
+            required_signatures=body.required_signatures,
         ),
     )
     return CreatedTaxonomyOut.of(created)

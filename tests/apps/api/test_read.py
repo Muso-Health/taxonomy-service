@@ -1,13 +1,12 @@
-from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
 from config.container import Container
 from taxonomy.application.ports.persistence import Repositories
 from taxonomy.domain.model.version import TaxonomyVersion, Term, VersionStatus
-from tests.apps.api.conftest import TEAM, add_term, create, in_store
+from tests.apps.api.conftest import TEAM, add_term, create, in_store, through_validation
 from tests.taxonomy.domain.builders import a_taxonomy, a_version
 
 MISSING = "00000000-0000-4000-8000-000000000000"
@@ -45,14 +44,7 @@ def test_get_a_taxonomys_metadata(client: TestClient) -> None:
 
 
 def _validate_v1(client: TestClient, container: Container, taxonomy_id: str) -> None:
-    async def validate(repos: Repositories) -> None:
-        version = await repos.versions.get(UUID(taxonomy_id), 1)
-        assert version is not None
-        version.status = VersionStatus.VALIDATED
-        version.validated_at = datetime(2026, 11, 28, tzinfo=UTC)
-        await repos.versions.save(version)
-
-    in_store(client, container, validate)
+    through_validation(client, container, taxonomy_id, 1, complete=True)
 
 
 def test_versions_are_listed_with_their_status(client: TestClient, container: Container) -> None:
@@ -139,6 +131,7 @@ def test_active_returns_the_active_versions_content(
             status=VersionStatus.VALIDATED,
             created_at=validated.created_at,
             validated_at=validated.validated_at,
+            validation=validated.validation,
             terms=[Term(id=uuid4(), parent_id=None, code="A", position=0, fields=())],
         )
         taxonomy.active_version_id = validated.id

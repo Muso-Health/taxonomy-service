@@ -32,6 +32,7 @@ class SqlTaxonomyRepository:
                     active_version_id=taxonomy.active_version_id,
                     created_at=taxonomy.created_at,
                     updated_at=taxonomy.updated_at,
+                    required_signatures=taxonomy.required_signatures,
                 )
             )
         except IntegrityError as error:
@@ -88,6 +89,7 @@ class SqlTaxonomyRepository:
                 active_version_id=row.active_version_id,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
+                required_signatures=row.required_signatures,
             )
             for row in rows
         ]

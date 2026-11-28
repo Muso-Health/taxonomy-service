@@ -6,12 +6,20 @@ from sqlalchemy import Row, delete, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from taxonomy.domain.errors import DuplicateTermCode, DuplicateVersion, VersionAlreadyOpen
+from taxonomy.domain.errors import (
+    AlreadySigned,
+    DuplicateTermCode,
+    DuplicateVersion,
+    VersionAlreadyOpen,
+)
+from taxonomy.domain.model.validation import Signature, ValidationStage
 from taxonomy.domain.model.values import Field
 from taxonomy.domain.model.version import TaxonomyVersion, Term, VersionStatus, VersionSummary
 from taxonomy.infrastructure.persistence.errors import violated_constraint
 from taxonomy.infrastructure.persistence.schema.tables import taxonomy_version as tv
 from taxonomy.infrastructure.persistence.schema.tables import term as tm
+from taxonomy.infrastructure.persistence.schema.tables import validation_signature as vsig
+from taxonomy.infrastructure.persistence.schema.tables import validation_stage as vst
 
 _CODE_UNIQUE = "uq_term_taxonomy_version_id_code"
 
@@ -54,6 +62,7 @@ def _summary(row: Row[Any]) -> VersionSummary:
         status=VersionStatus(row.status),
         created_at=row.created_at,
         validated_at=row.validated_at,
+        author_oid=row.author_oid,
     )
 
 
@@ -73,6 +82,7 @@ class SqlTaxonomyVersionRepository:
                     status=version.status.value,
                     created_at=version.created_at,
                     validated_at=version.validated_at,
+                    author_oid=version.author_oid,
                 )
             )
         except IntegrityError as error:
@@ -85,6 +95,7 @@ class SqlTaxonomyVersionRepository:
         terms = version.terms  # depth first: every parent before its children
         if terms:
             await self._conn.execute(insert(tm), [_term_row(version.id, t) for t in terms])
+        await self._save_validation(version)
 
     async def get(self, taxonomy_id: UUID, version: int) -> TaxonomyVersion | None:
         return await self._load(tv.c.taxonomy_id == taxonomy_id, tv.c.version == version)
@@ -143,6 +154,65 @@ class SqlTaxonomyVersionRepository:
             if violated_constraint(error) == _CODE_UNIQUE:
                 raise DuplicateTermCode() from None
             raise
+        await self._save_validation(version)
+
+    async def _save_validation(self, version: TaxonomyVersion) -> None:
+        """The stage is written once (its snapshots never change), then each new signature."""
+        stage = version.validation
+        if stage is None:
+            return
+        stored = await self._conn.scalar(select(vst.c.id).where(vst.c.id == stage.id))
+        if stored is None:
+            await self._conn.execute(
+                insert(vst).values(
+                    id=stage.id,
+                    taxonomy_version_id=version.id,
+                    role=stage.role,
+                    team_id=stage.team_id,
+                    countries=sorted(stage.countries),
+                    required_signatures=stage.required_signatures,
+                    opened_at=stage.opened_at,
+                )
+            )
+        signed = set(
+            await self._conn.scalars(select(vsig.c.signer_oid).where(vsig.c.stage_id == stage.id))
+        )
+        new = [s for s in stage.signatures if s.signer_oid not in signed]
+        if not new:
+            return
+        try:
+            await self._conn.execute(
+                insert(vsig),
+                [
+                    {"stage_id": stage.id, "signer_oid": s.signer_oid, "signed_at": s.signed_at}
+                    for s in new
+                ],
+            )
+        except IntegrityError as error:
+            if violated_constraint(error) == "pk_validation_signature":
+                raise AlreadySigned(new[0].signer_oid) from None
+            raise
+
+    async def _validation_of(self, version_id: UUID) -> ValidationStage | None:
+        stage = (
+            await self._conn.execute(select(vst).where(vst.c.taxonomy_version_id == version_id))
+        ).one_or_none()
+        if stage is None:
+            return None
+        signatures = await self._conn.execute(
+            select(vsig)
+            .where(vsig.c.stage_id == stage.id)
+            .order_by(vsig.c.signed_at, vsig.c.signer_oid)
+        )
+        return ValidationStage(
+            id=stage.id,
+            role=stage.role,
+            team_id=stage.team_id,
+            countries=frozenset(stage.countries),
+            required_signatures=stage.required_signatures,
+            opened_at=stage.opened_at,
+            signatures=tuple(Signature(s.signer_oid, s.signed_at) for s in signatures),
+        )
 
     async def _load(self, *conditions: Any) -> TaxonomyVersion | None:
         query = select(tv).where(*conditions)
@@ -160,5 +230,7 @@ class SqlTaxonomyVersionRepository:
             status=VersionStatus(row.status),
             created_at=row.created_at,
             validated_at=row.validated_at,
+            author_oid=row.author_oid,
+            validation=await self._validation_of(row.id),
             terms=[_term(t) for t in terms],
         )

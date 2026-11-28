@@ -50,3 +50,21 @@ def test_the_name_and_description_are_trimmed() -> None:
         now=NOW,
     )
     assert (taxonomy.name, taxonomy.description, taxonomy.slug) == ("ICD", "d", None)
+
+
+def test_one_signature_is_required_by_default() -> None:
+    taxonomy = Taxonomy.create(
+        id=uuid4(),
+        slug=None,
+        name="T",
+        description="",
+        countries=frozenset(),
+        content_owner_team_id=TEAM,
+        now=NOW,
+    )
+    assert taxonomy.required_signatures == 1
+
+
+def test_at_least_one_signature_is_required() -> None:
+    with pytest.raises(InvalidValue):
+        a_taxonomy(required_signatures=0)

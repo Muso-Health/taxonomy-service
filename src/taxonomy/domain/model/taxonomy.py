@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+from taxonomy.domain.errors import InvalidValue
 from taxonomy.domain.model.values import country_code, country_codes, required_text, slug
 
 
@@ -19,8 +20,12 @@ class Taxonomy:
     active_version_id: UUID | None
     created_at: datetime
     updated_at: datetime
+    # Signatures the content_owner stage needs to validate a version (snapshotted on submit).
+    required_signatures: int = 1
 
     def __post_init__(self) -> None:
+        if self.required_signatures < 1:
+            raise InvalidValue("at least one signature is required")
         self.slug = slug(self.slug)
         self.name = required_text(self.name, "a name")
         self.description = self.description.strip()
@@ -37,6 +42,7 @@ class Taxonomy:
         countries: frozenset[str],
         content_owner_team_id: UUID,
         now: datetime,
+        required_signatures: int = 1,
     ) -> "Taxonomy":
         return cls(
             id=id,
@@ -48,6 +54,7 @@ class Taxonomy:
             active_version_id=None,
             created_at=now,
             updated_at=now,
+            required_signatures=required_signatures,
         )
 
     def applies_to(self, country: str) -> bool:

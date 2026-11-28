@@ -11,7 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
 from taxonomy.infrastructure.persistence.schema import metadata
 
@@ -28,6 +28,8 @@ taxonomy = Table(
     Column("active_version_id", UUID(as_uuid=True), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("required_signatures", Integer, nullable=False, server_default=text("1")),
+    CheckConstraint("required_signatures >= 1", name="required_signatures_positive"),
     # The active version is one of the taxonomy's own versions.
     ForeignKeyConstraint(
         ["id", "active_version_id"],
@@ -66,6 +68,8 @@ taxonomy_version = Table(
     Column("status", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("validated_at", DateTime(timezone=True), nullable=True),
+    # Who opened the draft (Entra oid); null only for versions stored before authorship.
+    Column("author_oid", Text, nullable=True),
     UniqueConstraint("taxonomy_id", "version"),
     # The target of the composite foreign keys keeping references inside one taxonomy.
     UniqueConstraint("taxonomy_id", "id"),
@@ -111,4 +115,39 @@ term = Table(
     CheckConstraint("position >= 0", name="position_not_negative"),
     CheckConstraint("jsonb_typeof(fields) = 'array'", name="fields_array"),
     Index("ix_term_parent", "taxonomy_version_id", "parent_id"),
+)
+
+# The single content_owner stage of a submitted version, with its snapshots.
+validation_stage = Table(
+    "validation_stage",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column(
+        "taxonomy_version_id",
+        UUID(as_uuid=True),
+        ForeignKey("taxonomy_version.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("role", Text, nullable=False),
+    Column("team_id", UUID(as_uuid=True), nullable=False),
+    Column("countries", ARRAY(Text), nullable=False, server_default=text("'{}'")),
+    Column("required_signatures", Integer, nullable=False),
+    Column("opened_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint("role IN ('content_owner')", name="role_known"),
+    CheckConstraint("required_signatures >= 1", name="required_signatures_positive"),
+)
+
+validation_signature = Table(
+    "validation_signature",
+    metadata,
+    Column(
+        "stage_id",
+        UUID(as_uuid=True),
+        ForeignKey("validation_stage.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    # One signature per user and stage.
+    Column("signer_oid", Text, primary_key=True),
+    Column("signed_at", DateTime(timezone=True), nullable=False),
 )

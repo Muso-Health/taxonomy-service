@@ -38,6 +38,9 @@ class TaxonomyIn(BaseModel):
         default_factory=list, description="ISO 3166-1 alpha-2 codes; empty: every country"
     )
     content_owner_team_id: UUID
+    required_signatures: int = Pydantic(
+        default=1, ge=1, description="Signatures the content_owner stage needs"
+    )
 
 
 class TaxonomyOut(BaseModel):
@@ -47,6 +50,7 @@ class TaxonomyOut(BaseModel):
     description: str
     countries: list[str] = Pydantic(description="Sorted; empty: every country")
     content_owner_team_id: UUID
+    required_signatures: int
     active_version_id: UUID | None
     created_at: datetime
     updated_at: datetime
@@ -60,6 +64,7 @@ class TaxonomyOut(BaseModel):
             description=taxonomy.description,
             countries=sorted(taxonomy.countries),
             content_owner_team_id=taxonomy.content_owner_team_id,
+            required_signatures=taxonomy.required_signatures,
             active_version_id=taxonomy.active_version_id,
             created_at=taxonomy.created_at,
             updated_at=taxonomy.updated_at,
@@ -78,6 +83,7 @@ class VersionOut(BaseModel):
     status: VersionStatus
     created_at: datetime
     validated_at: datetime | None
+    author_oid: str | None = Pydantic(description="Who opened the draft (Entra oid)")
 
     @classmethod
     def of(cls, summary: VersionSummary) -> Self:
@@ -89,6 +95,7 @@ class VersionOut(BaseModel):
             status=summary.status,
             created_at=summary.created_at,
             validated_at=summary.validated_at,
+            author_oid=summary.author_oid,
         )
 
 

@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from apps.api.app import create_app
 from config.container import Container
 from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
-from tests.apps.api.conftest import AUTH, TEAM, entra_verifier
+from tests.apps.api.conftest import AUTH, NOW, TEAM, entra_verifier
 
 pytestmark = pytest.mark.integration
 
@@ -67,14 +68,13 @@ async def test_writes_to_a_validated_version_are_refused(
     tid = created["taxonomy"]["id"]
     terms = f"/taxonomies/{tid}/versions/1/terms"
     a = (await _json(await api.post(terms, json={"code": "A"}), 201))["id"]
+    async with PostgresPersistence(db_engine).writing() as repos:
+        taxonomy = await repos.taxonomies.get(UUID(tid))
+        version = await repos.versions.get(UUID(tid), 1)
+        assert taxonomy is not None and version is not None
+        version.submit(stage_id=uuid4(), taxonomy=taxonomy, now=NOW, author_covers=True)
+        await repos.versions.save(version)
     async with db_engine.begin() as conn:
-        await conn.execute(
-            text(
-                "UPDATE taxonomy_version SET status = 'validated', validated_at = now() "
-                "WHERE taxonomy_id = :t"
-            ),
-            {"t": tid},
-        )
         await conn.execute(
             text(
                 "UPDATE taxonomy SET active_version_id = "

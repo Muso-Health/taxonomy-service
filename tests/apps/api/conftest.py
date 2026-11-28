@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable, Iterator
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from taxonomy.infrastructure.acl.entra import EntraTokenVerifier
 from tests.support import CLIENT_ID, ISSUER, SCOPE, TENANT, StaticKeySource, sign, valid_claims
 
 TEAM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
 
 def entra_verifier() -> EntraTokenVerifier:
@@ -77,3 +79,20 @@ def add_term(client: TestClient, taxonomy_id: str, version: int = 1, **body: Any
     response = client.post(f"/taxonomies/{taxonomy_id}/versions/{version}/terms", json=body)
     assert response.status_code == 201, response.text
     return UUID(response.json()["id"])
+
+
+def through_validation(
+    client: TestClient, container: Container, taxonomy_id: str, number: int, *, complete: bool
+) -> None:
+    """Submits the version and, when `complete`, signs it to validated, through the domain
+    (as the governance use cases do)."""
+
+    async def run(repos: Repositories) -> None:
+        taxonomy = await repos.taxonomies.get(UUID(taxonomy_id))
+        version = await repos.versions.get(UUID(taxonomy_id), number)
+        assert taxonomy is not None and version is not None
+        taxonomy.required_signatures = 1 if complete else 2
+        version.submit(stage_id=uuid4(), taxonomy=taxonomy, now=NOW, author_covers=complete)
+        await repos.versions.save(version)
+
+    in_store(client, container, run)

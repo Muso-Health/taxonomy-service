@@ -121,6 +121,8 @@ def _with_terms(version: TaxonomyVersion) -> TaxonomyVersion:
         status=version.status,
         created_at=version.created_at,
         validated_at=version.validated_at,
+        author_oid=version.author_oid,
+        validation=version.validation,
         terms=(
             Term(id=a, parent_id=None, code="A", position=0, fields=(label("Alpha"),)),
             Term(id=a1, parent_id=a, code="A1", position=0, fields=(label("Alpha un"),)),

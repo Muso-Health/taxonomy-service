@@ -56,3 +56,29 @@ class SlugAlreadyUsed(Conflict):
 class TermNotFound(NotFound):
     def __init__(self, term_id: object) -> None:
         super().__init__(f"no term {term_id} in this version")
+
+
+class Forbidden(DomainError):
+    """The caller may not do this."""
+
+
+class VersionNotSubmittable(Conflict):
+    def __init__(self, version: int, status: str) -> None:
+        super().__init__(f"version {version} is {status}: only a draft can be submitted")
+
+
+class VersionNotInValidation(Conflict):
+    def __init__(self, version: int, status: str) -> None:
+        super().__init__(f"version {version} is {status}: only a version in validation is signed")
+
+
+class AlreadySigned(Conflict):
+    def __init__(self, signer_oid: str) -> None:
+        super().__init__(f"{signer_oid} has already signed this validation")
+
+
+class SignerNotCovering(Forbidden):
+    def __init__(self, signer_oid: str) -> None:
+        super().__init__(
+            f"{signer_oid} does not cover the stage's team for its countries: cannot sign"
+        )
