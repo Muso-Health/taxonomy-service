@@ -84,3 +84,92 @@ checked against the stage's snapshot). The `catalog` provider asks
 `GET {catalog}/service/teams/{team}/coverage?oid=..&country=..` on every check (no cache); the
 `dev` provider lets `admin` and `editor` cover every team. A team unknown to the catalog is 409,
 a refused service key or broken answer 502, a catalog timeout or 5xx 503: never a silent 403.
+
+## Deployment (Cloud Run + Cloud SQL)
+
+One image (`Dockerfile`): the API by default (uvicorn on `$PORT`, 8080, probe `GET /health`),
+and `python -m migrate` (`alembic upgrade head`) as a Cloud Run job. On Cloud Run the
+database is reached through the Cloud SQL Python Connector:
+
+| Variable | Meaning |
+| --- | --- |
+| `TAXONOMY_CLOUDSQL_INSTANCE` | `project:region:instance`; when set, `TAXONOMY_DATABASE_URL` is ignored |
+| `TAXONOMY_DB_NAME`, `TAXONOMY_DB_USER` | the database and its user |
+| `TAXONOMY_DB_PASSWORD` | the user's password (secret) |
+| `TAXONOMY_DB_IP_TYPE` | `public` (default), `private` or `psc` |
+
+Local development is unchanged (`TAXONOMY_DATABASE_URL`, docker-compose).
+
+`scripts/deploy/{provision,build,deploy,smoke}.sh <env>` read
+`scripts/deploy/config/<env>.env` (names and identifiers only, never a secret value).
+`DRY_RUN=1` prints every command and runs none.
+
+### Making it work in test
+
+**Manual prerequisites (once, outside these scripts)**
+
+1. **An Entra app registration for THIS service** (not the catalog's), in the Muso tenant
+   `54f70170-aa34-45ae-8315-0fa0d17d916e`: expose an API with the delegated scope
+   `access_as_user`, and set `"requestedAccessTokenVersion": 2` in its manifest (the service
+   accepts v2 tokens only, audience = its client id). Client applications calling the
+   service request that scope.
+2. **The Cloud SQL (PostgreSQL 14) instance** exists: `musohealth:us-central1:test`, the one
+   the data catalog uses (confirm `SQL_INSTANCE` in `config/test.env`).
+3. **The data catalog (test)** is deployed with its migration **0061**
+   (`READ_TEAM_MEMBERSHIP`), and in the catalog a **service account for the taxonomy
+   service** holds the capability **READ_TEAM_MEMBERSHIP**; keep its **key** at hand (it is
+   shown once, when created).
+4. You are logged in with `gcloud auth login` on project `musohealth`, with rights to
+   create service accounts, IAM bindings, Cloud SQL databases and users, secrets, Cloud Build
+   builds and Cloud Run services and jobs.
+
+**Configuration** — in `scripts/deploy/config/test.env`, set what is marked
+`OPERATOR MUST SET`: **`ENTRA_CLIENT_ID`** (the app registration's client id). Check what is
+marked `OPERATOR: confirm` (`SQL_INSTANCE`). `CATALOG_URL` may stay empty: deploy looks up
+the URL of the Cloud Run service `data-catalog-engine-test`. Commit the change (build
+refuses a dirty tree).
+
+**Steps, in order**
+
+1. `scripts/deploy/provision.sh test` — Artifact Registry repository `taxonomy-service`,
+   runtime account `taxonomy-service-test-run@musohealth.iam.gserviceaccount.com`
+   (`roles/cloudsql.client` on the project, `roles/secretmanager.secretAccessor` on its two
+   secrets only), database `taxonomy_test` and user `taxonomy_test` (no password yet) on the
+   existing instance, and the two secrets, **empty**. Idempotent.
+2. **Set the secret values, in your own shell** (the scripts never do; nothing is echoed,
+   nothing lands on disk or in the repository). Exactly two values, each as version **1**
+   (the versions `config/test.env` pins):
+   - **`taxonomy-service-test-db-password`**: the password of the database user
+     `taxonomy_test`. Choose one, set it on the user, and store the same value:
+
+     ```bash
+     read -rsp 'New password for taxonomy_test: ' DB_PASSWORD; echo
+     gcloud sql users set-password taxonomy_test --instance=test --project=musohealth \
+       --prompt-for-password            # paste the same password
+     printf '%s' "$DB_PASSWORD" | gcloud secrets versions add \
+       taxonomy-service-test-db-password --data-file=- --project=musohealth
+     unset DB_PASSWORD
+     ```
+
+   - **`taxonomy-service-test-catalog-service-key`**: the key of the catalog service account
+     (prerequisite 3), sent as `X-API-Key`:
+
+     ```bash
+     read -rsp 'Catalog service-account key: ' CATALOG_KEY; echo
+     printf '%s' "$CATALOG_KEY" | gcloud secrets versions add \
+       taxonomy-service-test-catalog-service-key --data-file=- --project=musohealth
+     unset CATALOG_KEY
+     ```
+
+3. `scripts/deploy/build.sh test` — Cloud Build builds and pushes
+   `us-central1-docker.pkg.dev/musohealth/taxonomy-service/taxonomy-service:<commit>`.
+4. `scripts/deploy/deploy.sh test` — runs the migration job `taxonomy-service-test-migrate`
+   and waits for it, then deploys `taxonomy-service-test` (Cloud SQL attached, settings from an
+   env-vars file, the two secrets as pinned references, `/health` startup and liveness
+   probes) and routes 100% of the traffic to the new revision.
+5. `scripts/deploy/smoke.sh test` — `/health` must be 200 and an anonymous write 401; prints
+   the endpoint, the catalog URL and the secrets referenced (names and versions only).
+
+**After a rotation** add a new secret version, bump `SECRET_*_VERSION` in
+`config/test.env`, commit, and deploy again. No secret value is ever committed: the
+configuration holds secret NAMES and pinned VERSIONS only (a test checks it).
