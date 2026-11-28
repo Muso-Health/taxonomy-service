@@ -1,0 +1,114 @@
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    Table,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+
+from taxonomy.infrastructure.persistence.schema import metadata
+
+OPEN_STATUSES_SQL = "status IN ('draft', 'in_validation')"
+
+taxonomy = Table(
+    "taxonomy",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("slug", Text, nullable=True, unique=True),
+    Column("name", Text, nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("content_owner_team_id", UUID(as_uuid=True), nullable=False),
+    Column("active_version_id", UUID(as_uuid=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    # The active version is one of the taxonomy's own versions.
+    ForeignKeyConstraint(
+        ["id", "active_version_id"],
+        ["taxonomy_version.taxonomy_id", "taxonomy_version.id"],
+        name="fk_taxonomy_active_version",
+        use_alter=True,
+    ),
+)
+
+taxonomy_country = Table(
+    "taxonomy_country",
+    metadata,
+    Column(
+        "taxonomy_id",
+        UUID(as_uuid=True),
+        ForeignKey("taxonomy.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("country", Text, primary_key=True),
+    CheckConstraint("country ~ '^[A-Z]{2}$'", name="alpha_2"),
+    Index("ix_taxonomy_country_country", "country"),
+)
+
+taxonomy_version = Table(
+    "taxonomy_version",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column(
+        "taxonomy_id",
+        UUID(as_uuid=True),
+        ForeignKey("taxonomy.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("version", Integer, nullable=False),
+    Column("label", Text, nullable=True),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("validated_at", DateTime(timezone=True), nullable=True),
+    UniqueConstraint("taxonomy_id", "version"),
+    # The target of the composite foreign keys keeping references inside one taxonomy.
+    UniqueConstraint("taxonomy_id", "id"),
+    CheckConstraint("version >= 1", name="version_positive"),
+    CheckConstraint("status IN ('draft', 'in_validation', 'validated')", name="status_known"),
+    CheckConstraint(
+        "(status = 'validated') = (validated_at IS NOT NULL)", name="validated_at_iff_validated"
+    ),
+    # At most one open version per taxonomy.
+    Index(
+        "uq_taxonomy_version_one_open",
+        "taxonomy_id",
+        unique=True,
+        postgresql_where=text(OPEN_STATUSES_SQL),
+    ),
+)
+
+term = Table(
+    "term",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column(
+        "taxonomy_version_id",
+        UUID(as_uuid=True),
+        ForeignKey("taxonomy_version.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("parent_id", UUID(as_uuid=True), nullable=True),
+    Column("code", Text, nullable=False),
+    Column("position", Integer, nullable=False),
+    # [{"key": ..., "lang": ... | null, "value": ...}, ...]
+    Column("fields", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    # Deferrable so one save may swap or reuse codes; checked before the save returns.
+    UniqueConstraint("taxonomy_version_id", "code", deferrable=True, initially="IMMEDIATE"),
+    UniqueConstraint("taxonomy_version_id", "id"),
+    # A parent is a term of the same version; removing it removes its subtree.
+    ForeignKeyConstraint(
+        ["taxonomy_version_id", "parent_id"],
+        ["term.taxonomy_version_id", "term.id"],
+        name="fk_term_parent",
+        ondelete="CASCADE",
+    ),
+    CheckConstraint("position >= 0", name="position_not_negative"),
+    CheckConstraint("jsonb_typeof(fields) = 'array'", name="fields_array"),
+    Index("ix_term_parent", "taxonomy_version_id", "parent_id"),
+)

@@ -1,0 +1,58 @@
+"""Domain errors. The edge maps each family to a status: Invalid -> 422, Conflict -> 409,
+NotFound -> 404."""
+
+
+class DomainError(Exception):
+    pass
+
+
+class Invalid(DomainError):
+    """The request is malformed for the model."""
+
+
+class Conflict(DomainError):
+    """The request is well formed but clashes with the current state."""
+
+
+class NotFound(DomainError):
+    pass
+
+
+class InvalidValue(Invalid):
+    pass
+
+
+class InvalidParent(Invalid):
+    pass
+
+
+class VersionNotEditable(Conflict):
+    def __init__(self, version: int, status: str) -> None:
+        super().__init__(f"version {version} is {status}: only a draft can be edited")
+
+
+class VersionAlreadyOpen(Conflict):
+    def __init__(self, version: int | None = None) -> None:
+        which = f"version {version}" if version is not None else "a version"
+        super().__init__(f"{which} is already open (draft or in validation)")
+
+
+class DuplicateVersion(Conflict):
+    def __init__(self, version: int) -> None:
+        super().__init__(f"version {version} already exists")
+
+
+class DuplicateTermCode(Conflict):
+    def __init__(self, code: str | None = None) -> None:
+        which = f"code {code!r}" if code is not None else "that code"
+        super().__init__(f"a term with {which} already exists in this version")
+
+
+class SlugAlreadyUsed(Conflict):
+    def __init__(self, slug: str | None) -> None:
+        super().__init__(f"the slug {slug!r} is already used by another taxonomy")
+
+
+class TermNotFound(NotFound):
+    def __init__(self, term_id: object) -> None:
+        super().__init__(f"no term {term_id} in this version")

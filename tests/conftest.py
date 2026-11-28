@@ -71,10 +71,10 @@ RESET = ["term", "taxonomy_country", "taxonomy_version", "taxonomy"]
 async def db_engine(session_engine: AsyncEngine) -> AsyncEngine:
     """The migrated database, emptied."""
     async with session_engine.begin() as conn:
+        if await conn.scalar(text("SELECT to_regclass('public.taxonomy')")) is not None:
+            # The active-version pointer references a version: cleared before versions go.
+            await conn.execute(text("UPDATE taxonomy SET active_version_id = NULL"))
         for table in RESET:
-            exists = await conn.scalar(text(f"SELECT to_regclass('public.{table}')"))
-            if exists is not None:
-                if table == "taxonomy":
-                    await conn.execute(text("UPDATE taxonomy SET active_version_id = NULL"))
+            if await conn.scalar(text(f"SELECT to_regclass('public.{table}')")) is not None:
                 await conn.execute(text(f"DELETE FROM {table}"))
     return session_engine

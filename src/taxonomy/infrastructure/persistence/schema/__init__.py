@@ -11,3 +11,7 @@ NAMING = {
 }
 
 metadata = MetaData(naming_convention=NAMING)
+
+from taxonomy.infrastructure.persistence.schema import tables  # noqa: E402
+
+__all__ = ["metadata", "tables"]

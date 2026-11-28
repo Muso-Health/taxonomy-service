@@ -1,0 +1,52 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from taxonomy.application.ports.persistence import Repositories
+from taxonomy.infrastructure.persistence.repositories.taxonomy import SqlTaxonomyRepository
+from taxonomy.infrastructure.persistence.repositories.version import (
+    SqlTaxonomyVersionRepository,
+)
+
+
+class PostgresPersistence:
+    """Writes: one READ COMMITTED transaction, loaded rows locked FOR UPDATE. Reads: a
+    read-only REPEATABLE READ transaction (one consistent snapshot)."""
+
+    def __init__(self, engine: AsyncEngine, *, readiness_timeout_seconds: float = 2.0) -> None:
+        self._engine = engine
+        self._readiness_timeout = readiness_timeout_seconds
+
+    @asynccontextmanager
+    async def writing(self) -> AsyncIterator[Repositories]:
+        async with self._engine.begin() as conn:
+            yield Repositories(
+                taxonomies=SqlTaxonomyRepository(conn, lock=True),
+                versions=SqlTaxonomyVersionRepository(conn, lock=True),
+            )
+
+    @asynccontextmanager
+    async def reading(self) -> AsyncIterator[Repositories]:
+        async with self._engine.connect() as conn:
+            await conn.execution_options(
+                isolation_level="REPEATABLE READ", postgresql_readonly=True
+            )
+            async with conn.begin():
+                yield Repositories(
+                    taxonomies=SqlTaxonomyRepository(conn),
+                    versions=SqlTaxonomyVersionRepository(conn),
+                )
+
+    async def is_reachable(self) -> bool:
+        try:
+            async with self._engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+        except (OSError, SQLAlchemyError):
+            return False
+        return True
+
+    async def aclose(self) -> None:
+        await self._engine.dispose()

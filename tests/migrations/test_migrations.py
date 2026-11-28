@@ -23,3 +23,22 @@ async def test_the_suite_runs_on_postgres_14(postgres_url: str) -> None:
 def test_migrations_upgrade_downgrade_and_upgrade_again(migrated_url: str) -> None:
     _downgrade(migrated_url)
     _upgrade(migrated_url)
+
+
+async def test_the_migrated_schema_matches_the_tables(migrated_url: str) -> None:
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    from taxonomy.infrastructure.persistence.schema import metadata
+
+    engine = create_async_engine(migrated_url)
+    try:
+        async with engine.connect() as conn:
+            diff = await conn.run_sync(
+                lambda sync: compare_metadata(
+                    MigrationContext.configure(sync, opts={"compare_type": True}), metadata
+                )
+            )
+    finally:
+        await engine.dispose()
+    assert diff == []
