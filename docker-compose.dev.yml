@@ -1,0 +1,22 @@
+# Local development database only (never used by tests or Cloud Run). PostgreSQL 14, like the
+# data catalog's production instance. Host port 55433 so it runs beside the catalog's 55432.
+#   docker compose -f docker-compose.dev.yml down -v   # drops it (an empty database again)
+services:
+  db:
+    image: postgres:14
+    environment:
+      POSTGRES_USER: taxonomy
+      POSTGRES_PASSWORD: taxonomy
+      POSTGRES_DB: taxonomy
+    ports:
+      - "55433:5432"
+    volumes:
+      - taxonomy-dev-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taxonomy -d taxonomy"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  taxonomy-dev-pgdata:
