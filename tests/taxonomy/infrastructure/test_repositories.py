@@ -277,3 +277,25 @@ async def test_a_taxonomy_change_is_saved(persistence: Persistence) -> None:
     with pytest.raises(SlugAlreadyUsed):
         async with persistence.writing() as repos:
             await repos.taxonomies.save(taxonomy)
+
+
+async def test_the_active_pointer_and_deprecation_are_saved(persistence: Persistence) -> None:
+    taxonomy = a_taxonomy()
+    v1 = a_version(taxonomy.id, status=VersionStatus.VALIDATED)
+    v2 = a_version(taxonomy.id, version=2, status=VersionStatus.VALIDATED)
+    async with persistence.writing() as repos:
+        await repos.taxonomies.add(taxonomy)
+        await repos.versions.add(v1)
+        await repos.versions.add(v2)
+    taxonomy.set_active(v2, now=NOW)
+    v1.deprecate(now=NOW, active_version_id=taxonomy.active_version_id)
+    async with persistence.writing() as repos:
+        await repos.taxonomies.save(taxonomy)
+        await repos.versions.save(v1)
+    async with persistence.reading() as repos:
+        found = await repos.taxonomies.get(taxonomy.id)
+        deprecated = await repos.versions.get(taxonomy.id, 1)
+        summaries = await repos.versions.summaries(taxonomy.id)
+    assert found is not None and found.active_version_id == v2.id
+    assert deprecated is not None and deprecated.deprecated_at == NOW
+    assert [s.deprecated_at for s in summaries] == [NOW, None]

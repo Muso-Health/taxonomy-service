@@ -63,6 +63,7 @@ def _summary(row: Row[Any]) -> VersionSummary:
         created_at=row.created_at,
         validated_at=row.validated_at,
         author_oid=row.author_oid,
+        deprecated_at=row.deprecated_at,
     )
 
 
@@ -83,6 +84,7 @@ class SqlTaxonomyVersionRepository:
                     created_at=version.created_at,
                     validated_at=version.validated_at,
                     author_oid=version.author_oid,
+                    deprecated_at=version.deprecated_at,
                 )
             )
         except IntegrityError as error:
@@ -121,6 +123,7 @@ class SqlTaxonomyVersionRepository:
                 label=version.label,
                 status=version.status.value,
                 validated_at=version.validated_at,
+                deprecated_at=version.deprecated_at,
             )
         )
         stored_rows = await self._conn.execute(
@@ -233,4 +236,5 @@ class SqlTaxonomyVersionRepository:
             author_oid=row.author_oid,
             validation=await self._validation_of(row.id),
             terms=[_term(t) for t in terms],
+            deprecated_at=row.deprecated_at,
         )

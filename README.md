@@ -48,7 +48,8 @@ In dev mode the bearer tokens `dev-persona.admin`, `dev-persona.editor` and
 
 ## API
 
-Every route but `/health` needs a valid bearer token (401 otherwise). Errors: 404 unknown
+Every route but `/health` needs a valid bearer token (401 otherwise). Errors: 403 not
+covering the content owner team, 404 unknown
 taxonomy/version/term (or no active version), 409 conflicts (writing to a non-draft version,
 a second open version, a used slug or term code), 422 invalid input.
 
@@ -66,3 +67,14 @@ a second open version, a used slug or term code), 422 invalid input.
 | `POST /taxonomies/{id}/versions/{version}/terms` | add a term to a draft |
 | `PATCH /taxonomies/{id}/versions/{version}/terms/{term_id}` | edit code, position, parent, fields |
 | `DELETE /taxonomies/{id}/versions/{version}/terms/{term_id}` | remove a term and its subtree |
+| `PATCH /taxonomies/{id}` | change metadata; team and countries frozen while a version is in validation |
+| `POST /taxonomies/{id}/versions/{version}/submit` | open the validation; the author auto-signs when covering |
+| `POST /taxonomies/{id}/versions/{version}/signatures` | the caller signs the open stage |
+| `GET /taxonomies/{id}/versions/{version}/validation` | stage, snapshots, signatures, status |
+| `POST /taxonomies/{id}/active` | `{"version": n}` promote/roll back; `null` clears |
+| `POST /taxonomies/{id}/versions/{version}/deprecate` | deprecate a validated, non-active version |
+
+Governance (PATCH, submit, sign, active, deprecate) needs the caller to cover the content owner
+team for the taxonomy's countries, asked of the `Membership` port (403 otherwise; signing is
+checked against the stage's snapshot). The data catalog adapter is not built yet: outside dev
+mode nobody covers anything; in dev mode `admin` and `editor` cover every team.

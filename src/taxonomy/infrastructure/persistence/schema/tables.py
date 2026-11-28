@@ -70,6 +70,7 @@ taxonomy_version = Table(
     Column("validated_at", DateTime(timezone=True), nullable=True),
     # Who opened the draft (Entra oid); null only for versions stored before authorship.
     Column("author_oid", Text, nullable=True),
+    Column("deprecated_at", DateTime(timezone=True), nullable=True),
     UniqueConstraint("taxonomy_id", "version"),
     # The target of the composite foreign keys keeping references inside one taxonomy.
     UniqueConstraint("taxonomy_id", "id"),
@@ -77,6 +78,9 @@ taxonomy_version = Table(
     CheckConstraint("status IN ('draft', 'in_validation', 'validated')", name="status_known"),
     CheckConstraint(
         "(status = 'validated') = (validated_at IS NOT NULL)", name="validated_at_iff_validated"
+    ),
+    CheckConstraint(
+        "deprecated_at IS NULL OR status = 'validated'", name="deprecated_only_validated"
     ),
     # At most one open version per taxonomy.
     Index(

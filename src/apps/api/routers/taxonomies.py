@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, Response, status
 
 from apps.api.dependencies import ContainerDep, CurrentActor
 from apps.api.schemas import (
+    ActiveIn,
     CreatedTaxonomyOut,
     OpenDraftIn,
     TaxonomyIn,
@@ -22,6 +23,7 @@ from apps.api.schemas import (
 from config.container import (
     build_add_term,
     build_create_taxonomy,
+    build_deprecate_version,
     build_edit_term,
     build_get_active_content,
     build_get_taxonomy,
@@ -31,10 +33,12 @@ from config.container import (
     build_list_versions,
     build_open_draft,
     build_remove_term,
+    build_set_active_version,
     build_sign_version,
     build_submit_version,
     build_update_taxonomy,
 )
+from taxonomy.application.active import DeprecateVersion, SetActiveVersion
 from taxonomy.application.queries import GetVersion, ListTaxonomies
 from taxonomy.application.taxonomies import CreateTaxonomy, OpenDraft, UpdateTaxonomy
 from taxonomy.application.terms import AddTerm, EditTerm, RemoveTerm
@@ -272,3 +276,41 @@ async def sign_version(
         SignVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
     )
     return ValidationOut.of(view)
+
+
+# The active version and deprecation.
+
+
+@router.post(
+    "/{taxonomy_id}/active",
+    responses={
+        403: {"description": "The caller does not cover the content owner team"},
+        409: {"description": "Not validated, or deprecated"},
+    },
+)
+async def set_active_version(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, body: ActiveIn
+) -> TaxonomyOut:
+    """Promotes a validated version or rolls back to an earlier one; null clears."""
+    taxonomy = await container.run(
+        build_set_active_version,
+        SetActiveVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=body.version),
+    )
+    return TaxonomyOut.of(taxonomy)
+
+
+@router.post(
+    "/{taxonomy_id}/versions/{version}/deprecate",
+    responses={
+        403: {"description": "The caller does not cover the content owner team"},
+        409: {"description": "Not validated, or the active version"},
+    },
+)
+async def deprecate_version(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int
+) -> VersionOut:
+    summary = await container.run(
+        build_deprecate_version,
+        DeprecateVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
+    )
+    return VersionOut.of(summary)

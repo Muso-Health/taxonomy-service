@@ -14,6 +14,7 @@ from typing import Self
 
 from apps.api.auth import TokenVerifier
 from config.settings import Settings
+from taxonomy.application.active import DeprecateVersionHandler, SetActiveVersionHandler
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
 from taxonomy.application.ports.persistence import Persistence, Repositories
@@ -157,8 +158,8 @@ def membership_for(settings: Settings) -> Membership:
                 membership.grant_every_team(persona.oid)
         return membership
     _AUTH_LOG.warning(
-        "No team membership adapter yet: governance actions (submit, sign, activate) are "
-        "refused for everyone."
+        "No team membership adapter yet: governance actions (submit, sign, activate, "
+        "deprecate, taxonomy changes) are refused for everyone."
     )
     return NoMembership()
 
@@ -200,6 +201,18 @@ def build_submit_version(repos: Repositories, services: Services) -> SubmitVersi
 
 def build_sign_version(repos: Repositories, services: Services) -> SignVersionHandler:
     return SignVersionHandler(repos.versions, services.membership, services.clock)
+
+
+def build_set_active_version(repos: Repositories, services: Services) -> SetActiveVersionHandler:
+    return SetActiveVersionHandler(
+        repos.taxonomies, repos.versions, services.membership, services.clock
+    )
+
+
+def build_deprecate_version(repos: Repositories, services: Services) -> DeprecateVersionHandler:
+    return DeprecateVersionHandler(
+        repos.taxonomies, repos.versions, services.membership, services.clock
+    )
 
 
 def build_get_validation(repos: Repositories) -> GetValidationReader:

@@ -89,3 +89,21 @@ class SignerNotCovering(Forbidden):
         super().__init__(
             f"{signer_oid} does not cover the stage's team for its countries: cannot sign"
         )
+
+
+class VersionNotActivatable(Conflict):
+    def __init__(self, version: int, why: str) -> None:
+        super().__init__(f"version {version} is {why}: only a validated version can be active")
+
+
+class VersionNotDeprecatable(Conflict):
+    def __init__(self, version: int, status: str) -> None:
+        super().__init__(f"version {version} is {status}: only a validated version is deprecated")
+
+
+class ActiveVersionDeprecation(Conflict):
+    def __init__(self, version: int) -> None:
+        super().__init__(
+            f"version {version} is active: activate another version or clear the active "
+            "version before deprecating it"
+        )

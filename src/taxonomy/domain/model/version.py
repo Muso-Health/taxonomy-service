@@ -5,6 +5,7 @@ from enum import StrEnum
 from uuid import UUID, uuid4
 
 from taxonomy.domain.errors import (
+    ActiveVersionDeprecation,
     AlreadySigned,
     DuplicateTermCode,
     InvalidParent,
@@ -12,6 +13,7 @@ from taxonomy.domain.errors import (
     SignerNotCovering,
     TermNotFound,
     VersionAlreadyOpen,
+    VersionNotDeprecatable,
     VersionNotEditable,
     VersionNotInValidation,
     VersionNotSubmittable,
@@ -59,6 +61,7 @@ class VersionSummary:
     created_at: datetime
     validated_at: datetime | None
     author_oid: str | None = None
+    deprecated_at: datetime | None = None
 
 
 class TaxonomyVersion:
@@ -72,10 +75,12 @@ class TaxonomyVersion:
     Validation: `submit` opens the content_owner stage (draft -> in_validation), `sign` adds
     signatures; the one completing the stage validates the version, for good. A draft has no
     stage; a version in validation has an incomplete one; a validated version a complete one.
-    The status only changes through these methods.
+    The status only changes through these methods. A validated version may be deprecated
+    (it then cannot become active); never the active one.
     """
 
     __slots__ = (
+        "_deprecated_at",
         "_status",
         "_terms",
         "_validated_at",
@@ -101,12 +106,16 @@ class TaxonomyVersion:
         author_oid: str | None = None,
         validation: ValidationStage | None = None,
         terms: Iterable[Term] = (),
+        deprecated_at: datetime | None = None,
     ) -> None:
         if version < 1:
             raise InvalidValue("version numbers start at 1")
         if (status is VersionStatus.VALIDATED) != (validated_at is not None):
             raise InvalidValue("validated_at is set exactly when the version is validated")
         _ensure_stage_matches(status, validation)
+        if deprecated_at is not None and status is not VersionStatus.VALIDATED:
+            raise InvalidValue("only a validated version is deprecated")
+        self._deprecated_at = deprecated_at
         self.id = id
         self.taxonomy_id = taxonomy_id
         self.version = version
@@ -188,6 +197,18 @@ class TaxonomyVersion:
         return self._validation
 
     @property
+    def deprecated_at(self) -> datetime | None:
+        return self._deprecated_at
+
+    @property
+    def is_validated(self) -> bool:
+        return self._status is VersionStatus.VALIDATED
+
+    @property
+    def is_deprecated(self) -> bool:
+        return self._deprecated_at is not None
+
+    @property
     def is_open(self) -> bool:
         return self.status in OPEN_STATUSES
 
@@ -234,7 +255,20 @@ class TaxonomyVersion:
             created_at=self.created_at,
             validated_at=self.validated_at,
             author_oid=self.author_oid,
+            deprecated_at=self.deprecated_at,
         )
+
+    # Lifecycle after validation
+
+    def deprecate(self, *, now: datetime, active_version_id: UUID | None) -> None:
+        """Marks a validated version deprecated (again: no change). `active_version_id`: the
+        taxonomy's active version, which cannot be deprecated."""
+        if self._status is not VersionStatus.VALIDATED:
+            raise VersionNotDeprecatable(self.version, self._status.value)
+        if self.id == active_version_id:
+            raise ActiveVersionDeprecation(self.version)
+        if self._deprecated_at is None:
+            self._deprecated_at = now
 
     # Validation
 

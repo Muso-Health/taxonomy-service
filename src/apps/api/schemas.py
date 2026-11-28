@@ -106,6 +106,9 @@ class VersionOut(BaseModel):
     created_at: datetime
     validated_at: datetime | None
     author_oid: str | None = Pydantic(description="Who opened the draft (Entra oid)")
+    deprecated_at: datetime | None = Pydantic(
+        description="Set when a validated version was deprecated: it cannot become active"
+    )
 
     @classmethod
     def of(cls, summary: VersionSummary) -> Self:
@@ -118,6 +121,7 @@ class VersionOut(BaseModel):
             created_at=summary.created_at,
             validated_at=summary.validated_at,
             author_oid=summary.author_oid,
+            deprecated_at=summary.deprecated_at,
         )
 
 
@@ -141,6 +145,14 @@ class OpenDraftIn(BaseModel):
         default=None, description="Copy the term tree of this version of the taxonomy"
     )
     label: str | None = None
+
+
+class ActiveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int | None = Pydantic(
+        description="A validated, not deprecated version; null clears the active version"
+    )
 
 
 class TermIn(BaseModel):

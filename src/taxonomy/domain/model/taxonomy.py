@@ -1,9 +1,10 @@
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Protocol
 from uuid import UUID
 
-from taxonomy.domain.errors import InvalidValue, ValidationInProgress
+from taxonomy.domain.errors import InvalidValue, ValidationInProgress, VersionNotActivatable
 from taxonomy.domain.model.values import (
     UNSET,
     Unset,
@@ -12,6 +13,21 @@ from taxonomy.domain.model.values import (
     required_text,
     slug,
 )
+
+
+class Activatable(Protocol):
+    """What activation needs of a version (TaxonomyVersion)."""
+
+    @property
+    def id(self) -> UUID: ...
+    @property
+    def taxonomy_id(self) -> UUID: ...
+    @property
+    def version(self) -> int: ...
+    @property
+    def is_validated(self) -> bool: ...
+    @property
+    def is_deprecated(self) -> bool: ...
 
 
 @dataclass(eq=False, slots=True)
@@ -102,6 +118,19 @@ class Taxonomy:
         for field in ("slug", "name", "description", "countries", "content_owner_team_id"):
             setattr(self, field, getattr(revised, field))
         self.required_signatures = revised.required_signatures
+        self.updated_at = now
+
+    def set_active(self, version: Activatable | None, *, now: datetime) -> None:
+        """Points the taxonomy at one of its validated, not deprecated versions (a promotion
+        or a rollback), or clears the pointer with None."""
+        if version is not None:
+            if version.taxonomy_id != self.id:
+                raise InvalidValue("a taxonomy activates one of its own versions")
+            if not version.is_validated:
+                raise VersionNotActivatable(version.version, "not validated")
+            if version.is_deprecated:
+                raise VersionNotActivatable(version.version, "deprecated")
+        self.active_version_id = version.id if version is not None else None
         self.updated_at = now
 
     def applies_to(self, country: str) -> bool:

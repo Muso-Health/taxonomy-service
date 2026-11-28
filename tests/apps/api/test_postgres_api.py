@@ -2,18 +2,17 @@
 
 from collections.abc import AsyncIterator
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 import pytest
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from apps.api.app import create_app
 from config.container import Container
 from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
-from tests.apps.api.conftest import AUTH, NOW, TEAM, entra_verifier
+from tests.apps.api.conftest import AUTH, TEAM, entra_verifier
 from tests.support import OID, bearer
 
 pytestmark = pytest.mark.integration
@@ -68,32 +67,23 @@ async def test_create_edit_and_read_a_draft(api: httpx.AsyncClient) -> None:
     assert (await api.post(f"/taxonomies/{tid}/drafts", json={})).status_code == 409
 
 
-async def test_writes_to_a_validated_version_are_refused(
-    api: httpx.AsyncClient, db_engine: AsyncEngine
+async def test_validated_versions_are_immutable_activated_and_rolled_back(
+    api: httpx.AsyncClient, membership: InMemoryMembership
 ) -> None:
+    membership.grant(OID, UUID(TEAM))
     created = await _json(
         await api.post("/taxonomies", json={"name": "T", "content_owner_team_id": TEAM}), 201
     )
     tid = created["taxonomy"]["id"]
     terms = f"/taxonomies/{tid}/versions/1/terms"
     a = (await _json(await api.post(terms, json={"code": "A"}), 201))["id"]
-    async with PostgresPersistence(db_engine).writing() as repos:
-        taxonomy = await repos.taxonomies.get(UUID(tid))
-        version = await repos.versions.get(UUID(tid), 1)
-        assert taxonomy is not None and version is not None
-        version.submit(stage_id=uuid4(), taxonomy=taxonomy, now=NOW, author_covers=True)
-        await repos.versions.save(version)
-    async with db_engine.begin() as conn:
-        await conn.execute(
-            text(
-                "UPDATE taxonomy SET active_version_id = "
-                "(SELECT id FROM taxonomy_version WHERE taxonomy_id = :t) WHERE id = :t"
-            ),
-            {"t": tid},
-        )
+    submitted = await _json(await api.post(f"/taxonomies/{tid}/versions/1/submit"), 200)
+    assert submitted["status"] == "validated"
     assert (await api.post(terms, json={"code": "B"})).status_code == 409
     assert (await api.patch(f"{terms}/{a}", json={"code": "Z"})).status_code == 409
     assert (await api.delete(f"{terms}/{a}")).status_code == 409
+
+    await _json(await api.post(f"/taxonomies/{tid}/active", json={"version": 1}), 200)
     active = await _json(await api.get(f"/taxonomies/{tid}/active"), 200)
     assert [t["code"] for t in active["terms"]] == ["A"]
 
@@ -101,8 +91,19 @@ async def test_writes_to_a_validated_version_are_refused(
         await api.post(f"/taxonomies/{tid}/drafts", json={"copy_from_version": 1}), 201
     )
     assert draft["version"] == 2
-    copy = await _json(await api.get(f"/taxonomies/{tid}/versions/2"), 200)
-    assert [t["code"] for t in copy["terms"]] == ["A"]
+    await _json(await api.post(f"/taxonomies/{tid}/versions/2/terms", json={"code": "B"}), 201)
+    await _json(await api.post(f"/taxonomies/{tid}/versions/2/submit"), 200)
+    await _json(await api.post(f"/taxonomies/{tid}/active", json={"version": 2}), 200)
+    active = await _json(await api.get(f"/taxonomies/{tid}/active"), 200)
+    assert [t["code"] for t in active["terms"]] == ["A", "B"]
+
+    # Roll back, then deprecate the newer version: it cannot come back.
+    await _json(await api.post(f"/taxonomies/{tid}/active", json={"version": 1}), 200)
+    deprecated = await _json(await api.post(f"/taxonomies/{tid}/versions/2/deprecate"), 200)
+    assert deprecated["deprecated_at"] is not None
+    refused = await api.post(f"/taxonomies/{tid}/active", json={"version": 2})
+    assert refused.status_code == 409
+    assert (await api.post(f"/taxonomies/{tid}/versions/1/deprecate")).status_code == 409
 
 
 async def test_submit_sign_and_guard_on_postgres(
