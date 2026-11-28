@@ -28,6 +28,20 @@ class NotAuthorized(ApplicationError):
         super().__init__(f"{oid} does not cover the content owner team for these countries")
 
 
+class MembershipError(ApplicationError):
+    """The membership port could not answer. Never read as "does not cover"."""
+
+
+class MembershipConfigurationError(MembershipError):
+    """The catalog refused the service key, the key lacks the capability, or the answer
+    broke the contract: an operator must act. The edge answers 502."""
+
+
+class MembershipUnavailable(MembershipError):
+    """A transient failure (timeout, network, 5xx): retrying may succeed. The edge answers
+    503."""
+
+
 class NoValidation(NotFoundError):
     def __init__(self, version: int) -> None:
         super().__init__(f"version {version} has not been submitted for validation")

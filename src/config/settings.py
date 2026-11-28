@@ -1,11 +1,13 @@
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENTRA_AUTHORITY = "https://login.microsoftonline.com"
 
 AuthMode = Literal["entra", "dev"]
+MembershipProvider = Literal["catalog", "dev"]
 
 
 class Settings(BaseSettings):
@@ -27,6 +29,32 @@ class Settings(BaseSettings):
     entra_issuer: str | None = None
     # The delegated scope every user token must carry in `scp` (exposed by this API app).
     entra_required_scope: str = Field(default="access_as_user", pattern=r"^\S+$")
+
+    # Team membership: "catalog" asks the data catalog's coverage endpoint with a service
+    # account key; "dev" is the in-memory fake (the admin and editor personas cover every
+    # team), refused on Cloud Run. Unset: "dev" in dev auth mode, "catalog" otherwise.
+    membership_provider: MembershipProvider | None = None
+    # The catalog API's base URL, e.g. https://catalog.example.org (no trailing slash).
+    catalog_url: str = ""
+    # The X-API-Key of the taxonomy service's catalog service account.
+    catalog_service_key: SecretStr | None = None
+    catalog_timeout_seconds: float = Field(default=5.0, gt=0)
+
+    @field_validator("catalog_url")
+    @classmethod
+    def _http_base_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if value:
+            parts = urlsplit(value)
+            if parts.scheme not in ("http", "https") or not parts.netloc:
+                raise ValueError("TAXONOMY_CATALOG_URL must be an http(s) URL")
+        return value
+
+    @property
+    def effective_membership_provider(self) -> MembershipProvider:
+        if self.membership_provider is not None:
+            return self.membership_provider
+        return "dev" if self.auth_mode == "dev" else "catalog"
 
     @property
     def expected_issuer(self) -> str:

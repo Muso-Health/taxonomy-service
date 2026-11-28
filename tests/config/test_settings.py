@@ -31,3 +31,31 @@ def test_an_explicit_issuer_wins() -> None:
 def test_an_unknown_auth_mode_refuses_to_start() -> None:
     with pytest.raises(ValueError):
         Settings(_env_file=None, auth_mode="none")
+
+
+def test_catalog_settings_read_the_taxonomy_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TAXONOMY_MEMBERSHIP_PROVIDER", "catalog")
+    monkeypatch.setenv("TAXONOMY_CATALOG_URL", "https://catalog.example/")
+    monkeypatch.setenv("TAXONOMY_CATALOG_SERVICE_KEY", "secret-key")
+    monkeypatch.setenv("TAXONOMY_CATALOG_TIMEOUT_SECONDS", "4.5")
+    settings = Settings(_env_file=None)
+    assert settings.membership_provider == "catalog"
+    assert settings.catalog_url == "https://catalog.example"
+    assert settings.catalog_service_key is not None
+    assert settings.catalog_service_key.get_secret_value() == "secret-key"
+    assert "secret-key" not in repr(settings)
+    assert settings.catalog_timeout_seconds == 4.5
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"membership_provider": "ldap"},
+        {"catalog_timeout_seconds": 0},
+        {"catalog_url": "ftp://catalog.example"},
+        {"catalog_url": "catalog.example"},
+    ],
+)
+def test_bad_catalog_settings_refuse_to_start(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, **overrides)  # type: ignore[arg-type]

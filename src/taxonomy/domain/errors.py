@@ -107,3 +107,10 @@ class ActiveVersionDeprecation(Conflict):
             f"version {version} is active: activate another version or clear the active "
             "version before deprecating it"
         )
+
+
+class TeamNotInCatalog(Conflict):
+    """The taxonomy names a content owner team the data catalog does not know."""
+
+    def __init__(self, team_id: object) -> None:
+        super().__init__(f"team {team_id} not found in the data catalog")

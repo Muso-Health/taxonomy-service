@@ -9,5 +9,6 @@ class Membership(Protocol):
 
     async def covers(self, oid: str, team_id: UUID, countries: Set[str]) -> bool:
         """Whether the user covers the team for these taxonomy countries (empty: every
-        country). False for any failure: membership is never assumed."""
+        country). Only a real answer is a boolean: an unknown team raises TeamNotInCatalog,
+        any other failure a MembershipError; never a silent False."""
         ...

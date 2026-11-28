@@ -3,7 +3,12 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from taxonomy.application.errors import NotAuthorized, NotFoundError
+from taxonomy.application.errors import (
+    MembershipConfigurationError,
+    MembershipUnavailable,
+    NotAuthorized,
+    NotFoundError,
+)
 from taxonomy.domain.errors import Conflict, Forbidden, Invalid, NotFound
 
 
@@ -27,6 +32,22 @@ def _status(code: int) -> Callable[[Request, Exception], Awaitable[JSONResponse]
     return handle
 
 
+async def _membership_misconfigured(request: Request, exc: Exception) -> JSONResponse:
+    # The cause (logged by the adapter) is for operators, not callers.
+    return JSONResponse(
+        {"detail": "team membership could not be checked with the data catalog"},
+        status_code=502,
+    )
+
+
+async def _membership_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        {"detail": f"team membership is temporarily unavailable: {exc}"},
+        status_code=503,
+        headers={"Retry-After": "5"},
+    )
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotAuthenticated, _not_authenticated)
     app.add_exception_handler(Invalid, _status(422))
@@ -34,4 +55,6 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotFound, _status(404))
     app.add_exception_handler(Forbidden, _status(403))
     app.add_exception_handler(NotAuthorized, _status(403))
+    app.add_exception_handler(MembershipConfigurationError, _membership_misconfigured)
+    app.add_exception_handler(MembershipUnavailable, _membership_unavailable)
     app.add_exception_handler(NotFoundError, _status(404))

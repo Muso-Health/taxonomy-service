@@ -36,9 +36,9 @@ from taxonomy.application.validation import (
     SignVersionHandler,
     SubmitVersionHandler,
 )
+from taxonomy.infrastructure.acl.catalog_membership import CatalogMembership
 from taxonomy.infrastructure.acl.dev_personas import DEV_PERSONAS, DevTokenVerifier
 from taxonomy.infrastructure.acl.entra import EntraTokenVerifier
-from taxonomy.infrastructure.acl.no_membership import NoMembership
 from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from taxonomy.infrastructure.memory.persistence import InMemoryPersistence
 from taxonomy.infrastructure.persistence.engine import build_engine
@@ -68,11 +68,13 @@ class Container:
         *,
         membership: Membership | None = None,
         clock: Clock | None = None,
+        on_close: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.token_verifier = token_verifier
         self.persistence = persistence
-        self.membership: Membership = membership or NoMembership()
+        self.membership: Membership = membership or InMemoryMembership()
         self.clock: Clock = clock or SystemClock()
+        self._on_close = on_close
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
@@ -81,8 +83,12 @@ class Container:
             build_engine(settings),
             readiness_timeout_seconds=settings.db_readiness_timeout_seconds,
         )
+        membership = membership_for(settings)
         return cls(
-            token_verifier=verifier, persistence=persistence, membership=membership_for(settings)
+            token_verifier=verifier,
+            persistence=persistence,
+            membership=membership,
+            on_close=membership.aclose if isinstance(membership, CatalogMembership) else None,
         )
 
     @classmethod
@@ -111,6 +117,8 @@ class Container:
             return await build(repos)(request)
 
     async def aclose(self) -> None:
+        if self._on_close is not None:
+            await self._on_close()
         await self.persistence.aclose()
 
 
@@ -148,20 +156,27 @@ def token_verifier_for(settings: Settings) -> TokenVerifier:
 
 
 def membership_for(settings: Settings) -> Membership:
-    """The data catalog adapter is not built yet. Dev mode: the admin and editor personas
-    cover every team (the reader none); otherwise nobody covers anything (fail closed)."""
-    if settings.auth_mode == "dev":
-        ensure_not_on_cloud_run("TAXONOMY_AUTH_MODE=dev")
+    """By TAXONOMY_MEMBERSHIP_PROVIDER. "catalog": the data catalog's coverage endpoint
+    (refuses to start without its URL and service key). "dev": the in-memory fake where the
+    admin and editor personas cover every team and the reader none (refused on Cloud Run)."""
+    if settings.effective_membership_provider == "dev":
+        ensure_not_on_cloud_run("TAXONOMY_MEMBERSHIP_PROVIDER=dev")
         membership = InMemoryMembership()
         for persona in DEV_PERSONAS:
             if persona.name in ("admin", "editor"):
                 membership.grant_every_team(persona.oid)
         return membership
-    _AUTH_LOG.warning(
-        "No team membership adapter yet: governance actions (submit, sign, activate, "
-        "deprecate, taxonomy changes) are refused for everyone."
+    key = settings.catalog_service_key
+    if not settings.catalog_url or key is None or not key.get_secret_value().strip():
+        raise ValueError(
+            "TAXONOMY_CATALOG_URL and TAXONOMY_CATALOG_SERVICE_KEY are required with the "
+            "catalog membership provider"
+        )
+    return CatalogMembership(
+        base_url=settings.catalog_url,
+        service_key=key.get_secret_value().strip(),
+        timeout_seconds=settings.catalog_timeout_seconds,
     )
-    return NoMembership()
 
 
 # Use-case builders, passed by routers to Container.run / Container.query.

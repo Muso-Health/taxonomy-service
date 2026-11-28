@@ -42,6 +42,10 @@ and up) and otherwise start a `postgres:14` container with testcontainers (Docke
 | `TAXONOMY_ENTRA_CLIENT_ID` | this service's own client id: the token audience |
 | `TAXONOMY_ENTRA_ISSUER` | optional; default `https://login.microsoftonline.com/{tenant}/v2.0` |
 | `TAXONOMY_ENTRA_REQUIRED_SCOPE` | delegated scope required in `scp`; default `access_as_user` |
+| `TAXONOMY_MEMBERSHIP_PROVIDER` | `catalog` or `dev` (refused on Cloud Run); default: `dev` in dev auth mode, else `catalog` |
+| `TAXONOMY_CATALOG_URL` | the data catalog API's base URL (catalog provider) |
+| `TAXONOMY_CATALOG_SERVICE_KEY` | the catalog service account's key, sent as `X-API-Key` (secret) |
+| `TAXONOMY_CATALOG_TIMEOUT_SECONDS` | per coverage call; default 5 |
 
 In dev mode the bearer tokens `dev-persona.admin`, `dev-persona.editor` and
 `dev-persona.reader` are accepted (no verification at all).
@@ -76,5 +80,7 @@ a second open version, a used slug or term code), 422 invalid input.
 
 Governance (PATCH, submit, sign, active, deprecate) needs the caller to cover the content owner
 team for the taxonomy's countries, asked of the `Membership` port (403 otherwise; signing is
-checked against the stage's snapshot). The data catalog adapter is not built yet: outside dev
-mode nobody covers anything; in dev mode `admin` and `editor` cover every team.
+checked against the stage's snapshot). The `catalog` provider asks
+`GET {catalog}/service/teams/{team}/coverage?oid=..&country=..` on every check (no cache); the
+`dev` provider lets `admin` and `editor` cover every team. A team unknown to the catalog is 409,
+a refused service key or broken answer 502, a catalog timeout or 5xx 503: never a silent 403.
