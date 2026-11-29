@@ -15,7 +15,15 @@ from taxonomy.application.ports.persistence import Repositories
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.values import Field
 from taxonomy.domain.model.version import TaxonomyVersion, Term
-from tests.apps.api.conftest import AUTH, NOW, create, entra_verifier, in_store
+from tests.apps.api.conftest import (
+    AUTH,
+    NOW,
+    add_term,
+    create,
+    entra_verifier,
+    in_store,
+    through_validation,
+)
 
 READ_KEY = "read-key-for-tests"
 KEY = {"X-Api-Key": READ_KEY}
@@ -123,18 +131,34 @@ def test_the_active_version_is_resolved_with_its_nested_tree(
     }
 
 
-def test_a_version_is_read_by_number_whatever_its_status(
+def test_a_validated_version_is_read_by_number_with_its_tree(
     service: TestClient, container: Container
 ) -> None:
-    taxonomy = _seeded(service, container)
+    taxonomy = _seeded(service, container, active=False)  # validated, not even active
     response = service.get(f"/service/taxonomies/{taxonomy.id}/versions/1", headers=KEY)
     assert response.status_code == 200
-    assert response.json()["terms"] == EXPECTED_TERMS
+    body = response.json()
+    assert (body["version"], body["status"]) == (1, "validated")
+    assert body["terms"] == EXPECTED_TERMS
+
+
+def test_a_version_not_validated_is_404_like_a_missing_one(
+    service: TestClient, container: Container
+) -> None:
     with TestClient(create_app(container), headers=AUTH) as user:
-        draft = create(user, slug="drafted")
-    response = service.get(f"/service/taxonomies/{draft['taxonomy']['id']}/versions/1", headers=KEY)
-    assert response.status_code == 200
-    assert (response.json()["status"], response.json()["terms"]) == ("draft", [])
+        draft_id = create(user, slug="drafted")["taxonomy"]["id"]
+        add_term(user, draft_id, code="A")
+        pending_id = create(user, slug="pending")["taxonomy"]["id"]
+        through_validation(user, container, pending_id, 1, complete=False)
+        # Still visible to users with a token.
+        assert user.get(f"/taxonomies/{draft_id}/versions/1").status_code == 200
+    for taxonomy_id in (draft_id, pending_id):
+        hidden = service.get(f"/service/taxonomies/{taxonomy_id}/versions/1", headers=KEY)
+        missing = service.get(f"/service/taxonomies/{taxonomy_id}/versions/9", headers=KEY)
+        assert hidden.status_code == missing.status_code == 404
+        assert missing.json() == {"detail": f"taxonomy {taxonomy_id} has no version 9"}
+        assert hidden.json() == {"detail": f"taxonomy {taxonomy_id} has no version 1"}
+        assert "draft" not in hidden.text and "validation" not in hidden.text
 
 
 def test_what_does_not_exist_is_404(service: TestClient, container: Container) -> None:

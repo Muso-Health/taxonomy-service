@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from taxonomy.application.errors import NoActiveVersion
+from taxonomy.application.errors import NoActiveVersion, VersionNotFound
 from taxonomy.application.lookups import existing_taxonomy, existing_version
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.values import Field
@@ -128,7 +128,8 @@ class ResolvedVersion:
 
 class ResolveVersionReader:
     """A taxonomy with one of its versions (by number, or the active one) and its tree, for
-    backend consumers."""
+    backend consumers, who only ever consume validated content: a version not validated
+    (a draft, one in validation) is not found, exactly like a missing one."""
 
     def __init__(self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository) -> None:
         self._taxonomies = taxonomies
@@ -140,4 +141,6 @@ class ResolveVersionReader:
             version = await _active_version(self._versions, taxonomy)
         else:
             version = await existing_version(self._versions, taxonomy.id, request.version)
+            if not version.is_validated:
+                raise VersionNotFound(taxonomy.id, request.version)
         return ResolvedVersion(taxonomy=taxonomy, content=content_of(version))

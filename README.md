@@ -90,7 +90,7 @@ active version.
 | Route | |
 | --- | --- |
 | `GET /service/taxonomies/{id}/active` | the active version |
-| `GET /service/taxonomies/{id}/versions/{version}` | a version by number (any status) |
+| `GET /service/taxonomies/{id}/versions/{version}` | a validated version by number (a draft or a version in validation is 404, like a missing one) |
 
 Both answer `{taxonomy_id, slug, name, countries, version, status, terms}`, `terms` the root
 terms in order, each `{code, position, fields: [{key, lang, value}], children: [...]}`
