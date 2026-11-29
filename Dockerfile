@@ -3,6 +3,8 @@
 #   (default)            the API: uvicorn on $PORT (8080 on Cloud Run), probe GET /health
 #   python -m migrate    alembic upgrade head against the configured database (a Cloud Run job,
 #                        run by scripts/deploy/deploy.sh before the service is deployed)
+#   python -m seed FILE  enters a seed file's taxonomy, validated and active, if absent (a
+#                        Cloud Run job, run by scripts/deploy/seed.sh)
 # Migrations are NOT run when the API starts.
 FROM python:3.12-slim
 
@@ -19,6 +21,8 @@ RUN pip install .
 
 COPY alembic.ini ./
 COPY migrations ./migrations
+# The seed files (python -m seed /app/seed/<file>, run by scripts/deploy/seed.sh).
+COPY scripts/deploy/seed ./seed
 
 RUN useradd --create-home --uid 10001 app
 USER app

@@ -7,7 +7,7 @@ import pytest
 from taxonomy.application.ports.persistence import Persistence
 from taxonomy.domain.errors import DuplicateVersion, SlugAlreadyUsed, VersionAlreadyOpen
 from taxonomy.domain.model.values import Field
-from taxonomy.domain.model.version import TaxonomyVersion, VersionStatus
+from taxonomy.domain.model.version import TaxonomyVersion, Term, VersionStatus
 from taxonomy.infrastructure.memory.persistence import InMemoryPersistence
 from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
 from tests.taxonomy.domain.builders import NOW, a_taxonomy, a_version, label
@@ -341,3 +341,33 @@ async def test_a_code_can_move_between_parents_in_one_save(persistence: Persiste
     assert found is not None
     assert found.term_at("B", "X").id == x.id
     assert found.term_at("A", "X").id != x.id
+
+
+async def test_a_seeded_version_round_trips_without_a_stage(persistence: Persistence) -> None:
+    taxonomy = a_taxonomy(slug=None)
+    root = uuid4()
+    seeded = TaxonomyVersion.seeded(
+        id=uuid4(),
+        taxonomy_id=taxonomy.id,
+        now=NOW,
+        terms=(
+            Term(id=root, parent_id=None, code="other", position=0, fields=(label("Autre"),)),
+            Term(id=uuid4(), parent_id=root, code="other", position=0, fields=()),
+        ),
+    )
+    async with persistence.writing() as repos:
+        await repos.taxonomies.add(taxonomy)
+        await repos.versions.add(seeded)
+        taxonomy.set_active(seeded, now=NOW)
+        await repos.taxonomies.save(taxonomy)
+    async with persistence.reading() as repos:
+        found = await repos.versions.get(taxonomy.id, 1)
+        active = await repos.taxonomies.get(taxonomy.id)
+    assert found is not None and active is not None
+    assert (found.status, found.validated_at, found.validation) == (
+        VersionStatus.VALIDATED,
+        NOW,
+        None,
+    )
+    assert found.terms == seeded.terms
+    assert active.active_version_id == seeded.id

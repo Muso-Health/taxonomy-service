@@ -1,0 +1,260 @@
+{
+  "slug": "community-feedback-categories",
+  "name": "Community feedback categories (Mali)",
+  "description": "Taxonomic framework for NLP classification of community feedback, Mali (ECHO / Muso, merged v2). Six category groups and 23 categories, each with an operational definition, inclusion and exclusion criteria and an illustrative example. Provenance tags (Barriere, FocusGroup) record where a theme came from and are not NLP labels.",
+  "countries": ["ML"],
+  "content_owner_team_id": "bf28e54f-b2c5-4510-b0a2-dc8628a699ea",
+  "required_signatures": 1,
+  "source": "ECHO Project / Muso - Taxonomic Framework for NLP Classification of Community Feedback, Mali (merged v2)",
+  "groups": [
+    {
+      "code": "clinical_health",
+      "label_fr": "Santé clinique",
+      "description": "Groups physical or psychological conditions and life stages that prompt care-seeking or generate medical concern for the individual or their household.",
+      "categories": [
+        {
+          "code": "maternal_reproductive",
+          "label_fr": "Grossesse, CPN/CPON, accouchement, santé reproductive et intime de la femme",
+          "provenance_tags": ["FocusGroup"],
+          "definition": "Health needs or concerns related to pregnancy, antenatal and postnatal care (ANC/PNC), childbirth, obstetric complications, and women's reproductive and intimate health.",
+          "inclusion": "Pregnancy; ANC/PNC; childbirth; obstetric complications; contraception; reproductive or intimate health concerns.",
+          "exclusion": "Shame about discussing it -> stigma_shame; the spouse's authorization -> household_decision; gender-based violence -> gender_based_violence; financial or household barriers alone, unless a maternal/reproductive need is also stated.",
+          "example": "During my pregnancy I could not attend all the antenatal visits I needed."
+        },
+        {
+          "code": "child_illness_emergency",
+          "label_fr": "Maladies et urgences de l'enfant (paludisme, diarrhée, signes de danger)",
+          "provenance_tags": [],
+          "definition": "Illnesses, symptoms and emergency situations affecting children (malaria, diarrhoea, fever, danger signs).",
+          "inclusion": "Child symptoms or emergencies; danger signs; delayed care-seeking; complications.",
+          "exclusion": "Nutritional problems with no other identified illness -> child_nutrition; the cost of care -> cost_financial.",
+          "example": "My child often has a fever and suffers from diarrhoea."
+        },
+        {
+          "code": "child_nutrition",
+          "label_fr": "Malnutrition et problèmes nutritionnels de l'enfant",
+          "provenance_tags": [],
+          "definition": "Problems related to children's nutritional status and feeding (malnutrition, growth faltering).",
+          "inclusion": "Acute or chronic malnutrition; inadequate intake with nutritional consequences; growth faltering; nutritional screening or inputs.",
+          "exclusion": "Childhood illness with no identifiable nutritional dimension -> child_illness_emergency.",
+          "example": "My child is not gaining enough weight and looks very thin."
+        },
+        {
+          "code": "adult_illness_emergency",
+          "label_fr": "Maladies et urgences de l'adulte (hors maternité)",
+          "provenance_tags": [],
+          "definition": "Illnesses, symptoms and emergency situations affecting adults, excluding maternity.",
+          "inclusion": "Acute or chronic illness; pain; infections; injuries; adult medical emergencies.",
+          "exclusion": "Pregnancy or reproductive health -> maternal_reproductive; psychological distress with no physical health problem -> mental_health.",
+          "example": "I have had abdominal pain for weeks and can no longer work normally."
+        },
+        {
+          "code": "mental_health",
+          "label_fr": "Détresse psychologique et troubles de santé mentale",
+          "provenance_tags": [],
+          "definition": "Psychological distress and mental health problems affecting emotional or psychological well-being.",
+          "inclusion": "Anxiety; depression; trauma; emotional suffering; mental health conditions.",
+          "exclusion": "Physical health problems with no psychological dimension -> adult_illness_emergency; shame around intimate health -> stigma_shame.",
+          "example": "Since the events in our village, I have been very anxious and can no longer sleep."
+        }
+      ]
+    },
+    {
+      "code": "service_access",
+      "label_fr": "Accès et qualité des soins",
+      "description": "Operational, financial, logistical and interpersonal barriers tied to health-facility functioning and provider performance.",
+      "categories": [
+        {
+          "code": "medicines_supplies",
+          "label_fr": "Disponibilité des médicaments et intrants (ruptures, achat à l'extérieur)",
+          "provenance_tags": ["Barriere", "FocusGroup"],
+          "definition": "Problems with the availability or supply of medicines, equipment and medical inputs at the facility (stockouts, having to buy outside).",
+          "inclusion": "Stockouts; unavailable medicines; required purchase outside for lack of stock; missing equipment or supplies.",
+          "exclusion": "Inability to pay for medicines that are available -> cost_financial.",
+          "example": "The facility did not have the prescribed medicine, so we had to buy it elsewhere."
+        },
+        {
+          "code": "referral_issue",
+          "label_fr": "Problèmes de référence ou d'orientation entre niveaux de soins",
+          "provenance_tags": ["Barriere"],
+          "definition": "Difficulties with referral or orientation between levels of care.",
+          "inclusion": "Missing or refused referral; inappropriate orientation; delayed transfer; coordination problems between facilities.",
+          "exclusion": "Physical transport to reach the referral facility with no referral/coordination problem -> transport_distance; waiting on site -> waiting_time.",
+          "example": "The health centre referred us to the hospital, but we were not given a referral document."
+        },
+        {
+          "code": "reception_quality",
+          "label_fr": "Accueil, considération, favoritisme, respect dans la prise en charge",
+          "provenance_tags": ["Barriere", "FocusGroup"],
+          "definition": "Reception, staff behaviour, consideration and respectful treatment during care.",
+          "inclusion": "Poor reception; neglect; favouritism in the order of service; discrimination; disrespect; insufficient guidance at reception.",
+          "exclusion": "Waiting time with no reported staff-behaviour problem -> waiting_time; a language problem -> language_comprehension.",
+          "example": "The health workers do not welcome us properly and speak to us disrespectfully."
+        },
+        {
+          "code": "waiting_time",
+          "label_fr": "Délais d'attente et priorisation, surtout en urgence",
+          "provenance_tags": ["Barriere", "FocusGroup"],
+          "definition": "Excessive waiting times and problems prioritising patients, especially emergencies.",
+          "inclusion": "Long queues; delayed consultations; emergencies not promptly attended.",
+          "exclusion": "Delays caused by stockouts (medicines_supplies) or referral problems (referral_issue) when waiting time itself is not reported; poor reception -> reception_quality.",
+          "example": "Even though my child was very sick, we waited several hours before anyone attended to us."
+        },
+        {
+          "code": "cost_financial",
+          "label_fr": "Coût direct des soins (consultation, ticket, médicaments)",
+          "provenance_tags": ["Barriere", "FocusGroup"],
+          "definition": "Direct healthcare costs that create a barrier to using services (consultation, user fees, available medicines).",
+          "inclusion": "Consultation or user fees; payment for available medicines; inability to pay for a service.",
+          "exclusion": "General poverty with no direct healthcare expense -> poverty_livelihood; transport cost -> transport_distance.",
+          "example": "I could not take my child for treatment because I did not have enough money for the consultation."
+        },
+        {
+          "code": "transport_distance",
+          "label_fr": "Coût, disponibilité du transport et éloignement du centre",
+          "provenance_tags": ["Barriere", "FocusGroup"],
+          "definition": "Geographic and logistical barriers related to distance or transport to services.",
+          "inclusion": "Distance to the facility; lack of transport; transport cost (motorbike, ambulance); bad roads; difficulty reaching the facility.",
+          "exclusion": "Insecurity on the route or inability to travel because of conflict -> security (both labels may be assigned if both dimensions are explicitly described); the cost of care itself -> cost_financial.",
+          "example": "The health centre is very far away, and we have no means of transport to get there."
+        },
+        {
+          "code": "language_comprehension",
+          "label_fr": "Information non comprise faute de langue adaptée",
+          "provenance_tags": ["Barriere"],
+          "definition": "Communication or comprehension difficulties between patients and providers caused by the language used.",
+          "inclusion": "Medical information not understood; no staff member speaks the local language; difficulty understanding prescriptions or explanations; request for a local language (Bambara).",
+          "exclusion": "Information understood but considered insufficient or inappropriate for other reasons -> another category; refusing to speak out of shame -> stigma_shame.",
+          "example": "The staff explain the treatment in French, but we do not understand French."
+        }
+      ]
+    },
+    {
+      "code": "gender_household",
+      "label_fr": "Genre et dynamique du foyer",
+      "description": "Social norms, intra-household power dynamics, unequal division of domestic labour, and gender-based violence affecting autonomy and care-seeking.",
+      "categories": [
+        {
+          "code": "household_decision",
+          "label_fr": "Recours soumis au conjoint ou à la belle-mère, contrôle des ressources",
+          "provenance_tags": ["Barriere", "FocusGroup"],
+          "definition": "Influence or control by household members (spouse, mother-in-law) over care-seeking decisions and the use of resources.",
+          "inclusion": "Permission required to consult or travel; control of money; being prevented or restricted from seeking care; decision by the head of household.",
+          "exclusion": "Lack of money with no involvement of another household member's control -> cost_financial or poverty_livelihood.",
+          "example": "Even when I am ill, I have to wait for my husband's permission before going to the health centre."
+        },
+        {
+          "code": "domestic_burden",
+          "label_fr": "Charge domestique non allégée, y compris pendant la maladie",
+          "provenance_tags": ["Barriere", "FocusGroup"],
+          "definition": "Domestic and family responsibilities that limit the ability to seek care or rest during illness.",
+          "inclusion": "Housework; childcare; unequal family responsibilities; inability to leave the household to seek care; workload maintained even when ill.",
+          "exclusion": "Caring specifically for dependent people -> dependents_care.",
+          "example": "Even when I am ill, I still have to prepare meals and look after the children."
+        },
+        {
+          "code": "stigma_shame",
+          "label_fr": "Tabou et honte autour des problèmes de santé intimes",
+          "provenance_tags": ["Barriere", "FocusGroup"],
+          "definition": "Shame, taboo or fear of social judgement around health issues, particularly intimate or reproductive ones.",
+          "inclusion": "Reluctance to seek care out of shame; fear of community judgement; shame before staff or trainees; non-use due to taboo.",
+          "exclusion": "The clinical need itself -> maternal_reproductive; psychological distress -> mental_health; language difficulty -> language_comprehension.",
+          "example": "I do not dare talk about this health problem for fear the other women in the village will judge me."
+        },
+        {
+          "code": "gender_based_violence",
+          "label_fr": "Violences subies en raison du genre",
+          "provenance_tags": ["Barriere"],
+          "definition": "Physical, sexual, psychological or other violence directed at a person on the basis of gender.",
+          "inclusion": "Intimate-partner violence; sexual violence; coercion; other forms of gender-based violence.",
+          "exclusion": "Assault or crime with no identifiable gender dimension -> crime_victimization.",
+          "example": "Some women in our community experience violence from their partners."
+        }
+      ]
+    },
+    {
+      "code": "socioeconomic",
+      "label_fr": "Facteurs socio-économiques",
+      "description": "Structural material deprivation at household level and caregiving responsibilities that constrain the time or resources needed to access services.",
+      "categories": [
+        {
+          "code": "poverty_livelihood",
+          "label_fr": "Pauvreté, coût de la vie, chômage, manque de revenus",
+          "provenance_tags": ["Barriere"],
+          "definition": "General poverty and economic hardship affecting livelihoods.",
+          "inclusion": "Lack of income; unemployment; poverty; precarious living conditions; insufficient resources for basic needs.",
+          "exclusion": "Expenses directly tied to healthcare with no broader hardship described -> cost_financial.",
+          "example": "We have almost no income, and it is difficult to meet our family's daily needs."
+        },
+        {
+          "code": "dependents_care",
+          "label_fr": "Charge de personnes à charge (enfants, aînés, malades)",
+          "provenance_tags": ["Barriere"],
+          "definition": "Responsibilities for caring for dependants (children, elders, the sick) that require time, resources or sustained effort.",
+          "inclusion": "Many dependent children; care for older people; care for sick or dependent persons.",
+          "exclusion": "General domestic workload with no reference to dependent people -> domestic_burden.",
+          "example": "I have to care alone for my young children and my elderly mother, who can no longer move around."
+        }
+      ]
+    },
+    {
+      "code": "safety_justice",
+      "label_fr": "Sécurité, violence et justice",
+      "description": "Risks from armed conflict, common crime, intercommunal tensions and legal disputes that threaten physical safety or block mobility.",
+      "categories": [
+        {
+          "code": "crime_victimization",
+          "label_fr": "Être victime de vol, d'agression ou de bagarre",
+          "provenance_tags": ["Barriere"],
+          "definition": "Victimisation resulting from criminal acts or assaults (interpersonal, non-gender).",
+          "inclusion": "Theft; assault; fights; attacks; extortion suffered by the person or people close to them.",
+          "exclusion": "Violence specifically based on gender -> gender_based_violence; general conflict insecurity without individual victimisation -> security.",
+          "example": "People in our village have been victims of theft and assault."
+        },
+        {
+          "code": "legal_problem",
+          "label_fr": "Problèmes juridiques ou judiciaires, de soi ou d'un proche",
+          "provenance_tags": ["Barriere"],
+          "definition": "Legal or judicial problems affecting the individual or someone in their close circle.",
+          "inclusion": "Disputes; court proceedings; problems with judicial authorities; difficulty accessing justice; detention of a relative.",
+          "exclusion": "General insecurity or fear of violence without an identifiable legal issue -> security; intercommunity conflict -> ethnic_conflict.",
+          "example": "My brother is involved in a court case, and we do not know how to get help."
+        },
+        {
+          "code": "security",
+          "label_fr": "Insécurité ou conflit rendant l'accès difficile ou dangereux",
+          "provenance_tags": ["Barriere"],
+          "definition": "Insecurity or conflict situations that threaten safety or restrict movement and access to services.",
+          "inclusion": "Armed conflict; security threats; fear of travelling; dangerous roads; movement restricted by insecurity.",
+          "exclusion": "Isolated theft or assault -> crime_victimization; specific intercommunity tensions without an explicit security dimension -> ethnic_conflict.",
+          "example": "We can no longer go to the health centre because the road has become dangerous."
+        },
+        {
+          "code": "ethnic_conflict",
+          "label_fr": "Tensions ou conflits intercommunautaires/ethniques",
+          "provenance_tags": ["Barriere"],
+          "definition": "Tensions, discrimination or conflict between communities based on ethnic or community identity.",
+          "inclusion": "Intercommunity conflict; ethnic tensions; discrimination or exclusion based on community identity.",
+          "exclusion": "General insecurity without an identifiable intercommunity dimension -> security.",
+          "example": "Tensions between two communities make travel and relations between residents difficult."
+        }
+      ]
+    },
+    {
+      "code": "other",
+      "label_fr": "Autre",
+      "description": "Residual domain for relevant issues expressed by participants that do not fit into any of the five substantive domains above.",
+      "categories": [
+        {
+          "code": "other",
+          "label_fr": "Divers, à préciser en remarque",
+          "provenance_tags": [],
+          "definition": "A relevant issue expressed in the feedback that does not correspond to any defined subcategory.",
+          "inclusion": "Clearly identifiable concerns or problems that cannot be classified under any existing category.",
+          "exclusion": "Feedback classifiable under one or more existing categories, even if multi-dimensional. Operational rule: other is mutually exclusive with all substantive subcategories - if at least one specific label applies, do not also assign other.",
+          "example": "Residents report a problem with the organisation of community activities not covered by any category."
+        }
+      ]
+    }
+  ]
+}

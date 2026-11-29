@@ -26,6 +26,7 @@ from taxonomy.application.queries import (
     ListTaxonomiesReader,
     ListVersionsReader,
 )
+from taxonomy.application.seed import SeedTaxonomyHandler
 from taxonomy.application.taxonomies import (
     CreateTaxonomyHandler,
     OpenDraftHandler,
@@ -91,12 +92,7 @@ class Container:
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
         verifier = token_verifier_for(settings)
-        database = build_database(settings)
-        persistence = PostgresPersistence(
-            database.engine,
-            readiness_timeout_seconds=settings.db_readiness_timeout_seconds,
-            on_close=database.dispose,
-        )
+        persistence = database_persistence(settings)
         membership = membership_for(settings)
         return cls(
             token_verifier=verifier,
@@ -104,6 +100,13 @@ class Container:
             membership=membership,
             on_close=membership.aclose if isinstance(membership, CatalogMembership) else None,
         )
+
+    @classmethod
+    def for_database(cls, settings: Settings) -> Self:
+        """For operational commands (the seed), run like the migration: the database
+        settings only. No caller is served (every token is refused) and membership covers
+        nobody."""
+        return cls(token_verifier=_NoCallers(), persistence=database_persistence(settings))
 
     @classmethod
     def in_memory(
@@ -140,6 +143,20 @@ class Container:
         if self._on_close is not None:
             await self._on_close()
         await self.persistence.aclose()
+
+
+class _NoCallers:
+    async def verify(self, token: str) -> None:
+        return None
+
+
+def database_persistence(settings: Settings) -> PostgresPersistence:
+    database = build_database(settings)
+    return PostgresPersistence(
+        database.engine,
+        readiness_timeout_seconds=settings.db_readiness_timeout_seconds,
+        on_close=database.dispose,
+    )
 
 
 _CLOUD_RUN_MARKERS = ("K_SERVICE", "CLOUD_RUN_JOB")
@@ -200,6 +217,10 @@ def membership_for(settings: Settings) -> Membership:
 
 
 # Use-case builders, passed by routers to Container.run / Container.query.
+
+
+def build_seed_taxonomy(repos: Repositories, services: Services) -> SeedTaxonomyHandler:
+    return SeedTaxonomyHandler(repos.taxonomies, repos.versions, services.clock)
 
 
 def build_create_taxonomy(repos: Repositories, services: Services) -> CreateTaxonomyHandler:

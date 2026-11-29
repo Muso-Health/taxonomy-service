@@ -90,7 +90,8 @@ a refused service key or broken answer 502, a catalog timeout or 5xx 503: never 
 ## Deployment (Cloud Run + Cloud SQL)
 
 One image (`Dockerfile`): the API by default (uvicorn on `$PORT`, 8080, probe `GET /health`),
-and `python -m migrate` (`alembic upgrade head`) as a Cloud Run job. On Cloud Run the
+`python -m migrate` (`alembic upgrade head`) and `python -m seed <file>` (a seed taxonomy,
+see below) as Cloud Run jobs. On Cloud Run the
 database is reached through the Cloud SQL Python Connector:
 
 | Variable | Meaning |
@@ -102,7 +103,7 @@ database is reached through the Cloud SQL Python Connector:
 
 Local development is unchanged (`TAXONOMY_DATABASE_URL`, docker-compose).
 
-`scripts/deploy/{provision,build,deploy,smoke}.sh <env>` read
+`scripts/deploy/{provision,build,deploy,smoke,seed,circuit}.sh <env>` read
 `scripts/deploy/config/<env>.env` (names and identifiers only, never a secret value).
 `DRY_RUN=1` prints every command and runs none.
 
@@ -172,6 +173,35 @@ refuses a dirty tree).
 5. `scripts/deploy/smoke.sh test` — `/health` must be 200 and an anonymous write 401; prints
    the endpoint, the catalog URL and the secrets referenced (names and versions only).
 
+6. `scripts/deploy/seed.sh test` — enters the **community-feedback-categories** taxonomy
+   (`scripts/deploy/seed/community-feedback-categories.json`, copied into the image) through
+   the job `taxonomy-service-test-seed`, run exactly like the migration job. Idempotent: if
+   a taxonomy with that slug exists, nothing changes. Prints the outcome line from the job's
+   logs. See "Seed taxonomies".
+
 **After a rotation** add a new secret version, bump `SECRET_*_VERSION` in
 `config/test.env`, commit, and deploy again. No secret value is ever committed: the
 configuration holds secret NAMES and pinned VERSIONS only (a test checks it).
+
+### Seed taxonomies
+
+`python -m seed <file>` enters the taxonomy a seed file describes as **version 1, already
+validated and active**, without the draft → submit → sign flow: the content was validated
+outside the service, so the version records **no validation stage and no signature** (its
+`GET …/validation` answers 404) and **no author**. If a taxonomy with the file's slug exists,
+nothing is written (`SEED already present …`); otherwise the taxonomy, its version and the
+active pointer are written in one transaction (`SEED created …`). Exit codes: 0 created or
+present, 1 failure (nothing written), 2 usage or seed-file error.
+
+Seed file: `{slug, name, description, countries, content_owner_team_id,
+required_signatures, source?, groups: [{code, label_fr, description, categories: [{code,
+label_fr, provenance_tags, definition, inclusion, exclusion, example}]}]}`; any other member
+is refused. `source` becomes the version's label. The tree:
+
+- one root term per group, in file order: `code`, fields `label` (fr) and `description` (en);
+- one term per category under its group, in file order: `code`, fields `label` (fr),
+  `definition`, `inclusion`, `exclusion`, `example` (en), then one `provenance_tag` (no
+  language) per tag.
+
+Codes are kept exactly as given (the group `other` and its category `other` share theirs:
+codes are unique among siblings only).

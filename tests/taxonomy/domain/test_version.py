@@ -9,10 +9,11 @@ from taxonomy.domain.errors import (
     TermNotFound,
     VersionAlreadyOpen,
     VersionNotEditable,
+    VersionNotInValidation,
 )
 from taxonomy.domain.model.values import Field
 from taxonomy.domain.model.version import TaxonomyVersion, Term, VersionStatus
-from tests.taxonomy.domain.builders import LATER, NOW, a_version, label
+from tests.taxonomy.domain.builders import LATER, NOW, a_taxonomy, a_version, label
 
 # Numbering and the single open version
 
@@ -332,3 +333,66 @@ def test_open_means_draft_or_in_validation() -> None:
 def test_terms_are_listed_depth_first_in_sibling_order() -> None:
     draft = _with_terms(a_version())
     assert [t.code for t in draft.terms] == ["A", "A1", "B"]
+
+
+# Seeded: validated outside the signature flow
+
+
+def test_a_seeded_version_is_version_1_validated_without_a_stage() -> None:
+    taxonomy_id, root = uuid4(), uuid4()
+    terms = (
+        Term(id=root, parent_id=None, code="other", position=0, fields=(label("Autre"),)),
+        Term(id=uuid4(), parent_id=root, code="other", position=0, fields=()),
+    )
+    seeded = TaxonomyVersion.seeded(
+        id=uuid4(), taxonomy_id=taxonomy_id, now=NOW, terms=terms, label="Source v2"
+    )
+    assert (seeded.version, seeded.status, seeded.validated_at) == (
+        1,
+        VersionStatus.VALIDATED,
+        NOW,
+    )
+    assert seeded.validation is None
+    assert seeded.author_oid is None
+    assert seeded.label == "Source v2"
+    assert seeded.created_at == NOW
+    assert seeded.terms == terms
+    assert not seeded.is_open and not seeded.is_editable
+
+
+def test_a_seeded_version_rejects_edits_and_signatures() -> None:
+    seeded = TaxonomyVersion.seeded(id=uuid4(), taxonomy_id=uuid4(), now=NOW, terms=())
+    with pytest.raises(VersionNotEditable):
+        seeded.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
+    with pytest.raises(VersionNotInValidation):
+        seeded.sign(signer_oid="someone", now=LATER, covers=True)
+
+
+def test_a_seeded_version_can_become_active() -> None:
+    taxonomy = a_taxonomy()
+    seeded = TaxonomyVersion.seeded(id=uuid4(), taxonomy_id=taxonomy.id, now=NOW, terms=())
+    taxonomy.set_active(seeded, now=LATER)
+    assert taxonomy.active_version_id == seeded.id
+
+
+def test_only_a_validated_version_may_have_no_stage() -> None:
+    with pytest.raises(InvalidValue):
+        TaxonomyVersion(
+            id=uuid4(),
+            taxonomy_id=uuid4(),
+            version=1,
+            label=None,
+            status=VersionStatus.IN_VALIDATION,
+            created_at=NOW,
+            validated_at=None,
+        )
+    stageless = TaxonomyVersion(
+        id=uuid4(),
+        taxonomy_id=uuid4(),
+        version=1,
+        label=None,
+        status=VersionStatus.VALIDATED,
+        created_at=NOW,
+        validated_at=NOW,
+    )
+    assert stageless.is_validated and stageless.validation is None

@@ -76,7 +76,9 @@ class TaxonomyVersion:
 
     Validation: `submit` opens the content_owner stage (draft -> in_validation), `sign` adds
     signatures; the one completing the stage validates the version, for good. A draft has no
-    stage; a version in validation has an incomplete one; a validated version a complete one.
+    stage; a version in validation has an incomplete one; a validated version a complete one,
+    or none when it was entered already validated (`seeded`: no signature is recorded for a
+    validation that happened outside the service).
     The status only changes through these methods. A validated version may be deprecated
     (it then cannot become active); never the active one.
     """
@@ -181,6 +183,30 @@ class TaxonomyVersion:
             created_at=now,
             validated_at=None,
             author_oid=author_oid,
+            terms=terms,
+        )
+
+    @classmethod
+    def seeded(
+        cls,
+        *,
+        id: UUID,
+        taxonomy_id: UUID,
+        now: datetime,
+        terms: Iterable[Term],
+        label: str | None = None,
+    ) -> "TaxonomyVersion":
+        """Version 1 of a new taxonomy, entered already validated (an operational seed of
+        content validated outside the service): validated now, with its tree, no author, no
+        validation stage and so no signature."""
+        return cls(
+            id=id,
+            taxonomy_id=taxonomy_id,
+            version=1,
+            label=label,
+            status=VersionStatus.VALIDATED,
+            created_at=now,
+            validated_at=now,
             terms=terms,
         )
 
@@ -443,6 +469,8 @@ def _ensure_stage_matches(status: VersionStatus, stage: ValidationStage | None) 
             raise InvalidValue("a draft has no validation stage")
         return
     if stage is None:
+        if status is VersionStatus.VALIDATED:
+            return  # entered already validated (`seeded`)
         raise InvalidValue(f"a version {status.value} has a validation stage")
     if (status is VersionStatus.VALIDATED) != stage.is_complete:
         raise InvalidValue("a version is validated exactly when its stage has its signatures")
