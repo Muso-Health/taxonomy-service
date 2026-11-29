@@ -28,7 +28,8 @@ secrets = {
     if "valueFrom" in e and "secretKeyRef" in e["valueFrom"]
 }
 for name in ("TAXONOMY_AUTH_MODE", "TAXONOMY_MEMBERSHIP_PROVIDER", "TAXONOMY_CATALOG_URL",
-             "TAXONOMY_CATALOG_TIMEOUT_SECONDS", "TAXONOMY_CLOUDSQL_INSTANCE", "TAXONOMY_DB_NAME"):
+             "TAXONOMY_CATALOG_TIMEOUT_SECONDS", "TAXONOMY_CLOUDSQL_INSTANCE", "TAXONOMY_DB_NAME",
+             "TAXONOMY_CORS_ALLOWED_ORIGINS"):
     print(f"    {name} = {plain.get(name, '<not set>')}")
 for name, ref in sorted(secrets.items()):
     print(f"    {name} <- secret {ref.get('name')}:{ref.get('key')}")

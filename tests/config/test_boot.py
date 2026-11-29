@@ -65,6 +65,7 @@ def test_the_main_module_builds_the_app_from_the_environment(database: dict[str,
         **{k: v for k, v in os.environ.items() if not k.startswith("TAXONOMY_")},
         **COMMON,
         **database,
+        "TAXONOMY_CORS_ALLOWED_ORIGINS": "https://front.example",
         "PYTHONPATH": str(ROOT / "src"),
     }
     env.pop("K_SERVICE", None)
@@ -73,6 +74,10 @@ def test_the_main_module_builds_the_app_from_the_environment(database: dict[str,
         "import main\n"
         "with TestClient(main.app) as c:\n"
         "    assert c.get('/health').status_code == 200\n"
+        "    preflight = c.options('/taxonomies', headers={\n"
+        "        'Origin': 'https://front.example',\n"
+        "        'Access-Control-Request-Method': 'POST'})\n"
+        "    assert preflight.headers['access-control-allow-origin'] == 'https://front.example'\n"
         "print('booted')\n"
     )
     done = subprocess.run(

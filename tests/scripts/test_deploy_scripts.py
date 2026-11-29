@@ -231,6 +231,7 @@ def test_deploy_writes_every_non_secret_setting(repo: Path, config: Path) -> Non
         "TAXONOMY_ENTRA_TENANT_ID: '54f70170-aa34-45ae-8315-0fa0d17d916e'",
         f"TAXONOMY_ENTRA_CLIENT_ID: '{CLIENT_ID}'",
         "TAXONOMY_ENTRA_REQUIRED_SCOPE: 'access_as_user'",
+        "TAXONOMY_CORS_ALLOWED_ORIGINS: 'https://data-catalog.test.musohealth.app'",
         "TAXONOMY_CATALOG_URL: '<URL of data-catalog-engine-test>'",
         "TAXONOMY_CLOUDSQL_INSTANCE: 'musohealth:us-central1:test'",
         "TAXONOMY_DB_NAME: 'taxonomy_test'",

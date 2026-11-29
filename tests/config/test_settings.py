@@ -69,3 +69,39 @@ def test_the_service_read_key_is_a_secret_without_default(monkeypatch: pytest.Mo
     assert settings.service_read_key is not None
     assert settings.service_read_key.get_secret_value() == "s3cr3t-read"
     assert "s3cr3t-read" not in repr(settings)
+
+
+def test_cors_origins_are_a_comma_separated_allow_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "TAXONOMY_CORS_ALLOWED_ORIGINS",
+        " https://data-catalog.test.musohealth.app/ , http://localhost:5173,",
+    )
+    settings = Settings(_env_file=None)
+    assert settings.cors_allowed_origins == (
+        "https://data-catalog.test.musohealth.app",
+        "http://localhost:5173",
+    )
+
+
+def test_no_cors_origin_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings(_env_file=None).cors_allowed_origins == ()
+    monkeypatch.setenv("TAXONOMY_CORS_ALLOWED_ORIGINS", "")
+    assert Settings(_env_file=None).cors_allowed_origins == ()
+
+
+@pytest.mark.parametrize(
+    "origins",
+    [
+        "*",
+        "data-catalog.example",
+        "https://catalog.example/app",
+        "ftp://catalog.example",
+        "https://catalog.example?x=1",
+    ],
+)
+def test_a_cors_origin_must_be_an_exact_http_origin(
+    monkeypatch: pytest.MonkeyPatch, origins: str
+) -> None:
+    monkeypatch.setenv("TAXONOMY_CORS_ALLOWED_ORIGINS", origins)
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)

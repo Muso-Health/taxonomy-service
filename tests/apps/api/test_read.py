@@ -1,12 +1,14 @@
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
 from config.container import Container
 from taxonomy.application.ports.persistence import Repositories
 from taxonomy.domain.model.version import TaxonomyVersion, Term, VersionStatus
+from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from tests.apps.api.conftest import TEAM, add_term, create, in_store, through_validation
+from tests.support import OID
 from tests.taxonomy.domain.builders import a_taxonomy, a_version
 
 MISSING = "00000000-0000-4000-8000-000000000000"
@@ -28,6 +30,55 @@ def test_list_and_filter_by_country_and_slug(client: TestClient) -> None:
     assert slugs(slug="both") == ["both"]
     assert slugs(slug="nothing") == []
     assert client.get("/taxonomies", params={"country": "Mali"}).status_code == 422
+
+
+def test_the_list_carries_each_taxonomys_versions_and_active_number(
+    client: TestClient, container: Container, membership: InMemoryMembership
+) -> None:
+    """What the editor's list needs in one call: the metadata, the active version's number
+    and every version with its status."""
+    first = create(client, slug="first", name="First")["taxonomy"]
+    create(client, slug="second", name="Second", countries=[])
+    _validate_v1(client, container, first["id"])
+    membership.grant(OID, UUID(TEAM))
+    assert client.post(f"/taxonomies/{first['id']}/active", json={"version": 1}).status_code == 200
+    assert client.post(f"/taxonomies/{first['id']}/drafts", json={}).status_code == 201
+
+    response = client.get("/taxonomies")
+    assert response.status_code == 200
+    items = {t["slug"]: t for t in response.json()["items"]}
+    listed = items["first"]
+    assert (listed["id"], listed["name"], listed["countries"]) == (first["id"], "First", ["ML"])
+    assert listed["content_owner_team_id"] == TEAM
+    assert listed["required_signatures"] == 1
+    assert listed["active_version"] == 1
+    assert listed["active_version_id"] == listed["versions"][0]["id"]
+    assert [(v["version"], v["status"]) for v in listed["versions"]] == [
+        (1, "validated"),
+        (2, "draft"),
+    ]
+    other = items["second"]
+    assert other["active_version"] is None
+    assert [(v["version"], v["status"]) for v in other["versions"]] == [(1, "draft")]
+
+
+def test_an_in_validation_version_is_read_with_its_tree_by_a_user(
+    client: TestClient, container: Container
+) -> None:
+    """The user routes show every status (the /service read only validated ones)."""
+    taxonomy_id = create(client)["taxonomy"]["id"]
+    group = add_term(client, taxonomy_id, code="group")
+    add_term(client, taxonomy_id, code="other", parent_id=str(group))
+    through_validation(client, container, taxonomy_id, 1, complete=False)
+    response = client.get(f"/taxonomies/{taxonomy_id}/versions/1")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "in_validation"
+    assert [(t["code"], [c["code"] for c in t["children"]]) for t in body["terms"]] == [
+        ("group", ["other"])
+    ]
+    node = body["terms"][0]
+    assert {"code", "position", "fields", "children"} <= node.keys()
 
 
 def test_get_a_taxonomys_metadata(client: TestClient) -> None:

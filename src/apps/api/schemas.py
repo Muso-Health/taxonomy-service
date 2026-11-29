@@ -5,7 +5,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, model_validator
 from pydantic import Field as Pydantic
 
-from taxonomy.application.queries import ResolvedVersion, TermNode, VersionContent
+from taxonomy.application.queries import (
+    ResolvedVersion,
+    TaxonomyListing,
+    TermNode,
+    VersionContent,
+)
 from taxonomy.application.taxonomies import CreatedTaxonomy
 from taxonomy.application.validation import ValidationView
 from taxonomy.domain.model.taxonomy import Taxonomy
@@ -93,10 +98,6 @@ class TaxonomyOut(BaseModel):
         )
 
 
-class TaxonomyList(BaseModel):
-    items: list[TaxonomyOut]
-
-
 class VersionOut(BaseModel):
     id: UUID
     taxonomy_id: UUID
@@ -127,6 +128,23 @@ class VersionOut(BaseModel):
 
 class VersionList(BaseModel):
     items: list[VersionOut]
+
+
+class TaxonomyListItemOut(TaxonomyOut):
+    active_version: int | None = Pydantic(description="The active version's number")
+    versions: list[VersionOut] = Pydantic(description="Every version, by number, any status")
+
+    @classmethod
+    def of_listing(cls, listing: TaxonomyListing) -> Self:
+        return cls(
+            **TaxonomyOut.of(listing.taxonomy).model_dump(),
+            active_version=listing.active_version,
+            versions=[VersionOut.of(v) for v in listing.versions],
+        )
+
+
+class TaxonomyList(BaseModel):
+    items: list[TaxonomyListItemOut]
 
 
 class CreatedTaxonomyOut(BaseModel):

@@ -50,12 +50,30 @@ class ListTaxonomies:
     slug: str | None = None
 
 
-class ListTaxonomiesReader:
-    def __init__(self, taxonomies: TaxonomyRepository) -> None:
-        self._taxonomies = taxonomies
+@dataclass(frozen=True, slots=True)
+class TaxonomyListing:
+    """A listed taxonomy with every version's summary, by number."""
 
-    async def __call__(self, request: ListTaxonomies) -> list[Taxonomy]:
-        return await self._taxonomies.list(country=request.country, slug=request.slug)
+    taxonomy: Taxonomy
+    versions: tuple[VersionSummary, ...]
+
+    @property
+    def active_version(self) -> int | None:
+        active = self.taxonomy.active_version_id
+        return next((v.version for v in self.versions if v.id == active), None)
+
+
+class ListTaxonomiesReader:
+    def __init__(self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository) -> None:
+        self._taxonomies = taxonomies
+        self._versions = versions
+
+    async def __call__(self, request: ListTaxonomies) -> list[TaxonomyListing]:
+        found = await self._taxonomies.list(country=request.country, slug=request.slug)
+        return [
+            TaxonomyListing(taxonomy=t, versions=tuple(await self._versions.summaries(t.id)))
+            for t in found
+        ]
 
 
 class GetTaxonomyReader:

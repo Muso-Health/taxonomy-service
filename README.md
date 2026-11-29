@@ -47,6 +47,7 @@ and up) and otherwise start a `postgres:14` container with testcontainers (Docke
 | `TAXONOMY_CATALOG_SERVICE_KEY` | the catalog service account's key, sent as `X-API-Key` (secret) |
 | `TAXONOMY_CATALOG_TIMEOUT_SECONDS` | per coverage call; default 5 |
 | `TAXONOMY_SERVICE_READ_KEY` | the read key backend consumers send as `X-Api-Key` on `/service` (secret; no default: unset, every `/service` read is 401) |
+| `TAXONOMY_CORS_ALLOWED_ORIGINS` | browser origins allowed by CORS, comma-separated exact `scheme://host[:port]` (e.g. the catalog front); `GET POST PATCH DELETE` with `Authorization` and `Content-Type`, no credentials; empty (default): no CORS |
 
 In dev mode the bearer tokens `dev-persona.admin`, `dev-persona.editor` and
 `dev-persona.reader` are accepted (no verification at all).
@@ -64,11 +65,11 @@ included): one code may appear under different parents.
 | --- | --- |
 | `GET /health` | status and version |
 | `GET /me` | the caller (Entra oid) |
-| `GET /taxonomies?country=&slug=` | list; `country` includes every-country taxonomies |
+| `GET /taxonomies?country=&slug=` | list, each with `active_version` (its number) and `versions` (every version and its status); `country` includes every-country taxonomies |
 | `POST /taxonomies` | create, with its draft version 1 |
 | `GET /taxonomies/{id}` | metadata |
 | `GET /taxonomies/{id}/versions` | versions and their status |
-| `GET /taxonomies/{id}/versions/{version}` | the version's term tree |
+| `GET /taxonomies/{id}/versions/{version}` | the version's nested term tree, any status (draft and in validation included) |
 | `GET /taxonomies/{id}/active` | the active version's term tree |
 | `POST /taxonomies/{id}/drafts` | open the next draft, optionally `copy_from_version` |
 | `POST /taxonomies/{id}/versions/{version}/terms` | add a term to a draft |

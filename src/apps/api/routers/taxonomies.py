@@ -10,6 +10,7 @@ from apps.api.schemas import (
     OpenDraftIn,
     TaxonomyIn,
     TaxonomyList,
+    TaxonomyListItemOut,
     TaxonomyOut,
     TaxonomyPatch,
     TermIn,
@@ -63,7 +64,7 @@ async def list_taxonomies(
     slug: str | None = None,
 ) -> TaxonomyList:
     found = await container.query(build_list_taxonomies, ListTaxonomies(country, slug))
-    return TaxonomyList(items=[TaxonomyOut.of(t) for t in found])
+    return TaxonomyList(items=[TaxonomyListItemOut.of_listing(t) for t in found])
 
 
 @router.get("/{taxonomy_id}")

@@ -275,7 +275,7 @@ def build_get_validation(repos: Repositories) -> GetValidationReader:
 
 
 def build_list_taxonomies(repos: Repositories) -> ListTaxonomiesReader:
-    return ListTaxonomiesReader(repos.taxonomies)
+    return ListTaxonomiesReader(repos.taxonomies, repos.versions)
 
 
 def build_get_taxonomy(repos: Repositories) -> GetTaxonomyReader:

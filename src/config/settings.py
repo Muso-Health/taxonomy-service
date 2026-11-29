@@ -1,8 +1,8 @@
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _ENTRA_AUTHORITY = "https://login.microsoftonline.com"
 
@@ -53,6 +53,35 @@ class Settings(BaseSettings):
     # The X-Api-Key backend consumers send on the /service reads (a secret; no default).
     # Unset or blank: every /service read is refused.
     service_read_key: SecretStr | None = None
+
+    # The browser origins allowed to call the API (CORS), comma-separated exact origins
+    # (scheme://host[:port]), e.g. the catalog's front. Empty: no CORS (no browser origin).
+    cors_allowed_origins: Annotated[tuple[str, ...], NoDecode] = ()
+
+    @field_validator("cors_allowed_origins", mode="before")
+    @classmethod
+    def _origins(cls, value: object) -> object:
+        items = value.split(",") if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            return items
+        origins = []
+        for item in items:
+            origin = str(item).strip().rstrip("/")
+            if not origin:
+                continue
+            parts = urlsplit(origin)
+            if (
+                parts.scheme not in ("http", "https")
+                or not parts.netloc
+                or parts.path
+                or parts.query
+                or parts.fragment
+            ):
+                raise ValueError(
+                    f"TAXONOMY_CORS_ALLOWED_ORIGINS: {origin!r} is not an origin scheme://host[:port]"
+                )
+            origins.append(origin)
+        return tuple(origins)
 
     @field_validator("catalog_url")
     @classmethod

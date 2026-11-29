@@ -1,15 +1,22 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from apps.api.errors import install_error_handlers
 from apps.api.routers import health, service, taxonomies
 from apps.api.version import API_VERSION
 from config.container import Container
 
+# What the browser front sends: the governance and read routes, a Bearer token, JSON bodies.
+# No credentials (cookies): the token is a header. X-Api-Key is not allowed: /service is
+# for backends.
+CORS_METHODS = ("GET", "POST", "PATCH", "DELETE")
+CORS_HEADERS = ("Authorization", "Content-Type")
 
-def create_app(container: Container) -> FastAPI:
+
+def create_app(container: Container, *, cors_allowed_origins: Sequence[str] = ()) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
@@ -20,6 +27,15 @@ def create_app(container: Container) -> FastAPI:
     app = FastAPI(title="Taxonomy service", version=API_VERSION, lifespan=lifespan)
     app.state.container = container
     install_error_handlers(app)
+    if cors_allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(cors_allowed_origins),
+            allow_methods=list(CORS_METHODS),
+            allow_headers=list(CORS_HEADERS),
+            allow_credentials=False,
+            max_age=600,
+        )
     app.include_router(health.router)
     app.include_router(taxonomies.router)
     app.include_router(service.router)
