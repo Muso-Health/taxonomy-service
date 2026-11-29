@@ -103,11 +103,18 @@ async def get_active(
 # Draft editing: a caller covering the content owner team (403 otherwise), checked first.
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        403: {"description": "The caller does not cover the team for the countries assigned"},
+        409: {"description": "The slug is used, or the team is not in the catalog"},
+    },
+)
 async def create_taxonomy(
     container: ContainerDep, actor: CurrentActor, body: TaxonomyIn
 ) -> CreatedTaxonomyOut:
-    created = await container.run(
+    created = await container.call(
         build_create_taxonomy,
         CreateTaxonomy(
             actor=actor.id,

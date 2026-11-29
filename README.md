@@ -61,9 +61,9 @@ a second open version, a used slug, a term code already used by a sibling), 422 
 input. A term code is unique among its siblings (the terms with the same parent, the roots
 included): one code may appear under different parents.
 
-Editing is for the content owner team: opening a draft and every term change (add, edit,
-move, delete) need the caller to cover the taxonomy's `content_owner_team_id` for its
-countries, the same membership check as submitting and signing, asked first (403 otherwise,
+Editing is for the content owner team: creating a taxonomy (the team and countries it
+assigns), opening a draft and every term change (add, edit, move, delete) need the caller to
+cover the taxonomy's `content_owner_team_id` for its countries, the same membership check as submitting and signing, asked first (403 otherwise,
 nothing changed; a membership failure is 503/502 as for signing). Reads are not gated.
 
 | Route | |
@@ -71,7 +71,7 @@ nothing changed; a membership failure is 503/502 as for signing). Reads are not 
 | `GET /health` | status and version |
 | `GET /me` | the caller (Entra oid) |
 | `GET /taxonomies?country=&slug=` | list, each with `active_version` (its number) and `versions` (every version and its status); `country` includes every-country taxonomies |
-| `POST /taxonomies` | create, with its draft version 1 |
+| `POST /taxonomies` | create, with its draft version 1; the caller must cover the team for the countries assigned (403 otherwise) |
 | `GET /taxonomies/{id}` | metadata, and `can_edit`: whether the caller may open drafts and edit terms (the same coverage check; not on the list) |
 | `GET /taxonomies/{id}/versions` | versions and their status |
 | `GET /taxonomies/{id}/versions/{version}` | the version's nested term tree, any status (draft and in validation included) |

@@ -128,3 +128,55 @@ def test_the_detail_read_says_whether_the_caller_may_edit(
     # Not on the list: no coverage call per item.
     assert "can_edit" not in client.get("/taxonomies").json()["items"][0]
     assert client.get(f"/taxonomies/{UUID(int=1)}").status_code == 404
+
+
+# Creating a taxonomy: the creator covers the team and countries they assign.
+
+
+def _create_as(client: TestClient, oid: str, **overrides: Any) -> Any:
+    body: dict[str, Any] = {
+        "slug": "created",
+        "name": "Created",
+        "countries": ["ML"],
+        "content_owner_team_id": TEAM,
+    }
+    body.update(overrides)
+    return client.post("/taxonomies", json=body, headers=bearer(oid))
+
+
+def _slugs(client: TestClient) -> list[str]:
+    return [t["slug"] for t in client.get("/taxonomies").json()["items"]]
+
+
+def test_a_creator_covering_the_team_and_countries_creates(
+    client: TestClient, membership: InMemoryMembership
+) -> None:
+    membership.grant(BOB, TEAM_ID, countries={"ML"})
+    response = _create_as(client, BOB, countries=["ml", "CI"])
+    assert response.status_code == 201, response.text
+    assert response.json()["draft"]["author_oid"] == BOB
+    assert _slugs(client) == ["created"]
+
+
+@pytest.mark.parametrize("who", ["another team", "other countries", "nobody"])
+def test_a_creator_not_covering_the_team_is_refused_and_nothing_is_created(
+    client: TestClient, membership: InMemoryMembership, who: str
+) -> None:
+    if who == "another team":
+        membership.grant(MALLORY, UUID(int=7))
+    elif who == "other countries":
+        membership.grant(MALLORY, TEAM_ID, countries={"SN"})
+    response = _create_as(client, MALLORY)
+    assert response.status_code == 403, response.text
+    assert MALLORY in response.json()["detail"]
+    assert _slugs(client) == []
+
+
+def test_creating_an_every_country_taxonomy_needs_every_country_coverage(
+    client: TestClient, membership: InMemoryMembership
+) -> None:
+    membership.grant(BOB, TEAM_ID, countries={"ML"})
+    assert _create_as(client, BOB, countries=[]).status_code == 403
+    assert _slugs(client) == []
+    membership.grant(BOB, TEAM_ID)
+    assert _create_as(client, BOB, countries=[]).status_code == 201

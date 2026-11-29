@@ -72,8 +72,8 @@ def test_the_author_does_not_sign_when_not_covering(
     client: TestClient, membership: InMemoryMembership
 ) -> None:
     membership.grant(ALICE, TEAM_ID)
+    tid = _new(client)  # authored by OID, who then no longer covers the team
     membership.revoke(OID, TEAM_ID)
-    tid = _new(client)  # authored by OID, who does not cover the team
     body = _submit(client, tid, ALICE).json()
     assert body["stage"]["signatures"] == []
     assert body["status"] == "in_validation"
@@ -144,8 +144,8 @@ def test_signatures_count_until_the_version_is_validated(
 
 def test_a_non_covering_signer_is_403(client: TestClient, membership: InMemoryMembership) -> None:
     membership.grant(ALICE, TEAM_ID)
-    membership.revoke(OID, TEAM_ID)
     tid = _new(client)
+    membership.revoke(OID, TEAM_ID)  # the author does not auto-sign
     _submit(client, tid, ALICE)
     assert _sign(client, tid, MALLORY).status_code == 403
     assert _validation(client, tid)["stage"]["signatures"] == []
@@ -155,8 +155,8 @@ def test_a_second_signature_by_the_same_user_is_refused(
     client: TestClient, membership: InMemoryMembership
 ) -> None:
     membership.grant(ALICE, TEAM_ID)
-    membership.revoke(OID, TEAM_ID)
     tid = _new(client, required_signatures=3)
+    membership.revoke(OID, TEAM_ID)  # the author does not auto-sign
     _submit(client, tid, ALICE)
     assert _sign(client, tid, ALICE).status_code == 200
     assert _sign(client, tid, ALICE).status_code == 409

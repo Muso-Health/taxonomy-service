@@ -240,8 +240,8 @@ def build_seed_taxonomy(repos: Repositories, services: Services) -> SeedTaxonomy
     return SeedTaxonomyHandler(repos.taxonomies, repos.versions, services.clock)
 
 
-def build_create_taxonomy(repos: Repositories, services: Services) -> CreateTaxonomyHandler:
-    return CreateTaxonomyHandler(repos.taxonomies, repos.versions, services.clock)
+def build_create_taxonomy(deps: Dependencies) -> CreateTaxonomyHandler:
+    return CreateTaxonomyHandler(deps.persistence, deps.membership, deps.clock)
 
 
 def build_update_taxonomy(deps: Dependencies) -> UpdateTaxonomyHandler:

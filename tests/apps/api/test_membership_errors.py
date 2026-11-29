@@ -14,16 +14,27 @@ from tests.apps.api.conftest import AUTH, TEAM, entra_verifier
 
 
 class Failing:
-    def __init__(self, error: Exception) -> None:
+    """Covers everyone until `error` is set, then raises it."""
+
+    def __init__(self, error: Exception | None = None) -> None:
         self.error = error
 
     async def covers(self, oid: str, team_id: UUID, countries: Set[str]) -> bool:
-        raise self.error
+        if self.error is not None:
+            raise self.error
+        return True
 
 
 @pytest.fixture
 def failing() -> Failing:
-    return Failing(MembershipUnavailable("catalog timed out"))
+    return Failing()
+
+
+def _created(client: TestClient) -> str:
+    response = client.post("/taxonomies", json={"name": "T", "content_owner_team_id": TEAM})
+    assert response.status_code == 201, response.text
+    taxonomy_id: str = response.json()["taxonomy"]["id"]
+    return taxonomy_id
 
 
 @pytest.fixture
@@ -44,11 +55,8 @@ def client_failing(failing: Failing) -> Iterator[TestClient]:
 def test_membership_failures_are_not_a_forbidden(
     client_failing: TestClient, failing: Failing, error: Exception, status: int
 ) -> None:
+    tid = _created(client_failing)
     failing.error = error
-    created = client_failing.post(
-        "/taxonomies", json={"name": "T", "content_owner_team_id": TEAM}
-    ).json()
-    tid = created["taxonomy"]["id"]
     response = client_failing.post(f"/taxonomies/{tid}/versions/1/submit")
     assert response.status_code == status, response.text
     assert client_failing.get(f"/taxonomies/{tid}/versions/1").json()["status"] == "draft"
@@ -68,11 +76,8 @@ def test_membership_failures_are_not_a_forbidden(
 def test_editing_and_can_edit_fail_like_signing(
     client_failing: TestClient, failing: Failing, error: Exception, status: int
 ) -> None:
+    tid = _created(client_failing)
     failing.error = error
-    created = client_failing.post(
-        "/taxonomies", json={"name": "T", "content_owner_team_id": TEAM}
-    ).json()
-    tid = created["taxonomy"]["id"]
     before = client_failing.get(f"/taxonomies/{tid}/versions/1").json()
     terms = f"/taxonomies/{tid}/versions/1/terms"
     for response in (
@@ -82,3 +87,27 @@ def test_editing_and_can_edit_fail_like_signing(
     ):
         assert response.status_code == status, response.text
     assert client_failing.get(f"/taxonomies/{tid}/versions/1").json() == before
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (MembershipUnavailable("catalog timed out"), 503),
+        (MembershipConfigurationError("catalog refused the service key (401)"), 502),
+        (TeamNotInCatalog(UUID(TEAM)), 409),
+    ],
+)
+def test_creating_fails_like_signing_and_creates_nothing(
+    client_failing: TestClient, failing: Failing, error: Exception, status: int
+) -> None:
+    failing.error = error
+    response = client_failing.post(
+        "/taxonomies", json={"name": "T", "countries": ["ML"], "content_owner_team_id": TEAM}
+    )
+    assert response.status_code == status, response.text
+    assert client_failing.get("/taxonomies").json()["items"] == []
+    # Invalid input is refused before membership is asked.
+    invalid = client_failing.post(
+        "/taxonomies", json={"name": "T", "countries": ["Mali"], "content_owner_team_id": TEAM}
+    )
+    assert invalid.status_code == 422

@@ -35,13 +35,13 @@ class CreatedTaxonomy:
 
 class CreateTaxonomyHandler:
     """Creates the taxonomy and its first draft (version 1, an empty tree), authored by the
-    caller."""
+    caller, who must cover the content owner team they assign for the countries they assign
+    (the editing coverage check, asked with no transaction open; 403 otherwise, nothing
+    created). The taxonomy is built (and its input validated) before membership is asked."""
 
-    def __init__(
-        self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository, clock: Clock
-    ) -> None:
-        self._taxonomies = taxonomies
-        self._versions = versions
+    def __init__(self, persistence: Persistence, membership: Membership, clock: Clock) -> None:
+        self._persistence = persistence
+        self._membership = membership
         self._clock = clock
 
     async def __call__(self, command: CreateTaxonomy) -> CreatedTaxonomy:
@@ -59,8 +59,10 @@ class CreateTaxonomyHandler:
         draft = TaxonomyVersion.first_draft(
             id=uuid4(), taxonomy_id=taxonomy.id, now=now, author_oid=command.actor
         )
-        await self._taxonomies.add(taxonomy)
-        await self._versions.add(draft)
+        await ensure_content_owner(self._membership, command.actor, Owner.of(taxonomy))
+        async with self._persistence.writing() as repos:
+            await repos.taxonomies.add(taxonomy)
+            await repos.versions.add(draft)
         return CreatedTaxonomy(taxonomy=taxonomy, draft=draft.summary())
 
 

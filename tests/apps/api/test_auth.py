@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from apps.api.app import create_app
 from config.container import Container
 from taxonomy.infrastructure.acl.dev_personas import DevTokenVerifier, persona
+from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from tests.apps.api.conftest import AUTH, TEAM
 from tests.support import OID, sign, valid_claims
 
@@ -51,7 +52,9 @@ def test_every_taxonomy_route_requires_a_valid_token(anonymous: TestClient) -> N
 
 
 def test_dev_persona_authenticates_in_dev_mode() -> None:
-    container = Container.in_memory(token_verifier=DevTokenVerifier())
+    membership = InMemoryMembership()
+    membership.grant_every_team(persona("editor").oid)  # as the dev membership wiring does
+    container = Container.in_memory(token_verifier=DevTokenVerifier(), membership=membership)
     with TestClient(create_app(container)) as client:
         editor = {"Authorization": "Bearer dev-persona.editor"}
         response = client.get("/me", headers=editor)
