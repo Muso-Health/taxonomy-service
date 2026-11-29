@@ -51,7 +51,7 @@ else
 fi
 
 step "Secrets (created empty; an existing secret and its versions are kept untouched)"
-for secret in "${SECRET_DB_PASSWORD}" "${SECRET_CATALOG_SERVICE_KEY}"; do
+for secret in "${SECRET_DB_PASSWORD}" "${SECRET_CATALOG_SERVICE_KEY}" "${SECRET_SERVICE_READ_KEY}"; do
   if exists gcloud secrets describe "${secret}" --project="${PROJECT_ID}"; then
     note "${secret} exists: kept"
   else

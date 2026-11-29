@@ -1,0 +1,195 @@
+"""The machine-to-machine read (/service, for backend consumers): an X-Api-Key checked
+against the configured read key, never an Entra token; the resolved version with its
+nested term tree."""
+
+from collections.abc import Iterator
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from apps.api.app import create_app
+from config.container import Container
+from taxonomy.application.ports.persistence import Repositories
+from taxonomy.domain.model.taxonomy import Taxonomy
+from taxonomy.domain.model.values import Field
+from taxonomy.domain.model.version import TaxonomyVersion, Term
+from tests.apps.api.conftest import AUTH, NOW, create, entra_verifier, in_store
+
+READ_KEY = "read-key-for-tests"
+KEY = {"X-Api-Key": READ_KEY}
+MISSING = "00000000-0000-4000-8000-000000000000"
+
+
+@pytest.fixture
+def container() -> Container:
+    return Container.in_memory(token_verifier=entra_verifier(), service_read_key=READ_KEY)
+
+
+@pytest.fixture
+def service(container: Container) -> Iterator[TestClient]:
+    with TestClient(create_app(container)) as test_client:
+        yield test_client
+
+
+def _seeded(service: TestClient, container: Container, *, active: bool = True) -> Taxonomy:
+    taxonomy = Taxonomy.create(
+        id=uuid4(),
+        slug="community-feedback-categories",
+        name="Community feedback categories",
+        description="Feedback",
+        countries=frozenset({"ML", "CI"}),
+        content_owner_team_id=UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+        now=NOW,
+    )
+    group = uuid4()
+    terms = (
+        Term(
+            id=group,
+            parent_id=None,
+            code="other",
+            position=0,
+            fields=(
+                Field(key="label", lang="fr", value="Autre"),
+                Field(key="description", lang="en", value="Anything else"),
+            ),
+        ),
+        Term(
+            id=uuid4(),
+            parent_id=group,
+            code="other",
+            position=0,
+            fields=(
+                Field(key="label", lang="fr", value="Autre"),
+                Field(key="definition", lang="en", value="Not elsewhere"),
+                Field(key="provenance_tag", lang=None, value="FocusGroup"),
+            ),
+        ),
+        Term(id=uuid4(), parent_id=None, code="safety", position=1, fields=()),
+    )
+    version = TaxonomyVersion.seeded(id=uuid4(), taxonomy_id=taxonomy.id, now=NOW, terms=terms)
+
+    async def store(repos: Repositories) -> None:
+        await repos.taxonomies.add(taxonomy)
+        await repos.versions.add(version)
+        if active:
+            taxonomy.set_active(version, now=NOW)
+            await repos.taxonomies.save(taxonomy)
+
+    in_store(service, container, store)
+    return taxonomy
+
+
+EXPECTED_TERMS: list[dict[str, Any]] = [
+    {
+        "code": "other",
+        "position": 0,
+        "fields": [
+            {"key": "label", "lang": "fr", "value": "Autre"},
+            {"key": "description", "lang": "en", "value": "Anything else"},
+        ],
+        "children": [
+            {
+                "code": "other",
+                "position": 0,
+                "fields": [
+                    {"key": "label", "lang": "fr", "value": "Autre"},
+                    {"key": "definition", "lang": "en", "value": "Not elsewhere"},
+                    {"key": "provenance_tag", "lang": None, "value": "FocusGroup"},
+                ],
+                "children": [],
+            }
+        ],
+    },
+    {"code": "safety", "position": 1, "fields": [], "children": []},
+]
+
+
+def test_the_active_version_is_resolved_with_its_nested_tree(
+    service: TestClient, container: Container
+) -> None:
+    taxonomy = _seeded(service, container)
+    response = service.get(f"/service/taxonomies/{taxonomy.id}/active", headers=KEY)
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "taxonomy_id": str(taxonomy.id),
+        "slug": "community-feedback-categories",
+        "name": "Community feedback categories",
+        "countries": ["CI", "ML"],
+        "version": 1,
+        "status": "validated",
+        "terms": EXPECTED_TERMS,
+    }
+
+
+def test_a_version_is_read_by_number_whatever_its_status(
+    service: TestClient, container: Container
+) -> None:
+    taxonomy = _seeded(service, container)
+    response = service.get(f"/service/taxonomies/{taxonomy.id}/versions/1", headers=KEY)
+    assert response.status_code == 200
+    assert response.json()["terms"] == EXPECTED_TERMS
+    with TestClient(create_app(container), headers=AUTH) as user:
+        draft = create(user, slug="drafted")
+    response = service.get(f"/service/taxonomies/{draft['taxonomy']['id']}/versions/1", headers=KEY)
+    assert response.status_code == 200
+    assert (response.json()["status"], response.json()["terms"]) == ("draft", [])
+
+
+def test_what_does_not_exist_is_404(service: TestClient, container: Container) -> None:
+    inactive = _seeded(service, container, active=False)
+    for path in (
+        f"/service/taxonomies/{MISSING}/active",
+        f"/service/taxonomies/{MISSING}/versions/1",
+        f"/service/taxonomies/{inactive.id}/versions/2",
+        f"/service/taxonomies/{inactive.id}/active",
+    ):
+        assert service.get(path, headers=KEY).status_code == 404, path
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"X-Api-Key": ""},
+        {"X-Api-Key": "wrong"},
+        {"X-Api-Key": READ_KEY + "x"},
+        AUTH,  # an Entra user token is not a service key
+    ],
+)
+def test_without_the_right_key_it_is_401(
+    service: TestClient, container: Container, headers: dict[str, str]
+) -> None:
+    taxonomy = _seeded(service, container)
+    for path in (
+        f"/service/taxonomies/{taxonomy.id}/active",
+        f"/service/taxonomies/{taxonomy.id}/versions/1",
+        f"/service/taxonomies/{MISSING}/active",  # 401 before 404: nothing is disclosed
+    ):
+        response = service.get(path, headers=headers)
+        assert response.status_code == 401, path
+        assert response.headers["WWW-Authenticate"] == "ApiKey"
+        assert READ_KEY not in response.text
+
+
+def test_the_header_name_is_case_insensitive(service: TestClient, container: Container) -> None:
+    taxonomy = _seeded(service, container)
+    response = service.get(
+        f"/service/taxonomies/{taxonomy.id}/active", headers={"x-api-key": READ_KEY}
+    )
+    assert response.status_code == 200
+
+
+def test_the_read_key_opens_no_user_route(service: TestClient, container: Container) -> None:
+    taxonomy = _seeded(service, container)
+    assert service.get("/taxonomies", headers=KEY).status_code == 401
+    assert service.get(f"/taxonomies/{taxonomy.id}/active", headers=KEY).status_code == 401
+
+
+def test_without_a_configured_key_every_service_read_is_401() -> None:
+    container = Container.in_memory(token_verifier=entra_verifier())
+    with TestClient(create_app(container)) as service:
+        for headers in ({}, {"X-Api-Key": ""}, {"X-Api-Key": "anything"}):
+            response = service.get(f"/service/taxonomies/{MISSING}/active", headers=headers)
+            assert response.status_code == 401

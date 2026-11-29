@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Self
 
-from apps.api.auth import TokenVerifier
+from apps.api.auth import ServiceKey, TokenVerifier
 from config.settings import Settings
 from taxonomy.application.active import DeprecateVersionHandler, SetActiveVersionHandler
 from taxonomy.application.ports.clock import Clock
@@ -25,6 +25,7 @@ from taxonomy.application.queries import (
     GetVersionContentReader,
     ListTaxonomiesReader,
     ListVersionsReader,
+    ResolveVersionReader,
 )
 from taxonomy.application.seed import SeedTaxonomyHandler
 from taxonomy.application.taxonomies import (
@@ -82,8 +83,10 @@ class Container:
         membership: Membership | None = None,
         clock: Clock | None = None,
         on_close: Callable[[], Awaitable[None]] | None = None,
+        service_read_key: str | None = None,
     ) -> None:
         self.token_verifier = token_verifier
+        self.service_key = ServiceKey(service_read_key)
         self.persistence = persistence
         self.membership: Membership = membership or InMemoryMembership()
         self.clock: Clock = clock or SystemClock()
@@ -94,7 +97,9 @@ class Container:
         verifier = token_verifier_for(settings)
         persistence = database_persistence(settings)
         membership = membership_for(settings)
+        read_key = settings.service_read_key
         return cls(
+            service_read_key=read_key.get_secret_value() if read_key is not None else None,
             token_verifier=verifier,
             persistence=persistence,
             membership=membership,
@@ -115,9 +120,11 @@ class Container:
         token_verifier: TokenVerifier,
         membership: Membership | None = None,
         clock: Clock | None = None,
+        service_read_key: str | None = None,
     ) -> Self:
         """No database at all: for fast tests and local experiments."""
         return cls(
+            service_read_key=service_read_key,
             token_verifier=token_verifier,
             persistence=InMemoryPersistence(),
             membership=membership or InMemoryMembership(),
@@ -285,3 +292,7 @@ def build_get_version_content(repos: Repositories) -> GetVersionContentReader:
 
 def build_get_active_content(repos: Repositories) -> GetActiveContentReader:
     return GetActiveContentReader(repos.taxonomies, repos.versions)
+
+
+def build_resolve_version(repos: Repositories) -> ResolveVersionReader:
+    return ResolveVersionReader(repos.taxonomies, repos.versions)

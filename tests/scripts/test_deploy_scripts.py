@@ -141,6 +141,7 @@ def test_provision_creates_the_account_roles_database_user_and_empty_secrets(
     for secret in (
         "taxonomy-service-test-db-password",
         "taxonomy-service-test-catalog-service-key",
+        "taxonomy-service-test-read-key",
     ):
         assert f"gcloud secrets create {secret}" in out
         assert re.search(
@@ -214,7 +215,8 @@ def test_deploy_migrates_then_deploys_then_routes_all_traffic(repo: Path, config
     assert "--add-cloudsql-instances=musohealth:us-central1:test" in service
     assert (
         "--set-secrets=TAXONOMY_DB_PASSWORD=taxonomy-service-test-db-password:1,"
-        "TAXONOMY_CATALOG_SERVICE_KEY=taxonomy-service-test-catalog-service-key:1"
+        "TAXONOMY_CATALOG_SERVICE_KEY=taxonomy-service-test-catalog-service-key:1,"
+        "TAXONOMY_SERVICE_READ_KEY=taxonomy-service-test-read-key:1"
     ) in service
     assert "--startup-probe=httpGet.path=/health," in service
     assert "--liveness-probe=httpGet.path=/health," in service
@@ -300,7 +302,9 @@ SERVICE_JSON = json.dumps(
 )
 
 
-def smoke(repo: Path, config: Path, health: str, write: str) -> subprocess.CompletedProcess[str]:
+def smoke(
+    repo: Path, config: Path, health: str, write: str, service: str = "|401"
+) -> subprocess.CompletedProcess[str]:
     done, _ = run(
         repo,
         "smoke",
@@ -312,7 +316,7 @@ def smoke(repo: Path, config: Path, health: str, write: str) -> subprocess.Compl
                 "--format=json": (SERVICE_JSON, 0),
                 "value(status.url)": ("https://tax.run.app", 0),
             },
-            "curl": {"POST": (write, 0), "/health": (health, 0)},
+            "curl": {"POST": (write, 0), "/health": (health, 0), "/service/": (service, 0)},
         },
     )
     return done
@@ -344,3 +348,37 @@ def test_smoke_fails_loudly(
     done = smoke(repo, config, health, write)
     assert done.returncode != 0
     assert message in done.stderr
+
+
+@pytest.mark.parametrize("answer", ['{"terms":[]}|200', "|404", "|500"])
+def test_smoke_fails_when_a_service_read_answers_without_the_key(
+    repo: Path, config: Path, answer: str
+) -> None:
+    done = smoke(repo, config, '{"status":"ok"}|200', "|401", service=answer)
+    assert done.returncode != 0
+    assert "a service read without the key answered" in done.stderr
+
+
+def test_smoke_reads_a_service_route_without_any_key(repo: Path, config: Path) -> None:
+    done, calls = run(
+        repo,
+        "smoke",
+        "test",
+        config=config,
+        dry=False,
+        answers={
+            "gcloud": {
+                "--format=json": (SERVICE_JSON, 0),
+                "value(status.url)": ("https://tax.run.app", 0),
+            },
+            "curl": {
+                "POST": ("|401", 0),
+                "/health": ('{"status":"ok"}|200', 0),
+                "/service/": ("|401", 0),
+            },
+        },
+    )
+    assert done.returncode == 0, done.stderr
+    [service] = [c for c in calls if c[0] == "curl" and any("/service/" in a for a in c)]
+    assert not any("api-key" in a.lower() for a in service)
+    assert "https://tax.run.app/service/taxonomies/" in " ".join(service)

@@ -59,3 +59,13 @@ def test_catalog_settings_read_the_taxonomy_prefix(monkeypatch: pytest.MonkeyPat
 def test_bad_catalog_settings_refuse_to_start(overrides: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         Settings(_env_file=None, **overrides)  # type: ignore[arg-type]
+
+
+def test_the_service_read_key_is_a_secret_without_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TAXONOMY_SERVICE_READ_KEY", raising=False)
+    assert Settings(_env_file=None).service_read_key is None
+    monkeypatch.setenv("TAXONOMY_SERVICE_READ_KEY", "s3cr3t-read")
+    settings = Settings(_env_file=None)
+    assert settings.service_read_key is not None
+    assert settings.service_read_key.get_secret_value() == "s3cr3t-read"
+    assert "s3cr3t-read" not in repr(settings)

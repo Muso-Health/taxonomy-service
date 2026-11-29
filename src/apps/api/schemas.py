@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, model_validator
 from pydantic import Field as Pydantic
 
-from taxonomy.application.queries import TermNode, VersionContent
+from taxonomy.application.queries import ResolvedVersion, TermNode, VersionContent
 from taxonomy.application.taxonomies import CreatedTaxonomy
 from taxonomy.application.validation import ValidationView
 from taxonomy.domain.model.taxonomy import Taxonomy
@@ -272,4 +272,45 @@ class ValidationOut(BaseModel):
                     for s in stage.signatures
                 ],
             ),
+        )
+
+
+class ServiceTermOut(BaseModel):
+    """A term for backend consumers: no ids, its fields as stored, its children nested."""
+
+    code: str
+    position: int
+    fields: list[FieldBody]
+    children: list["ServiceTermOut"]
+
+    @classmethod
+    def of(cls, node: TermNode) -> Self:
+        return cls(
+            code=node.code,
+            position=node.position,
+            fields=[FieldBody.of(f) for f in node.fields],
+            children=[ServiceTermOut.of(c) for c in node.children],
+        )
+
+
+class ServiceVersionOut(BaseModel):
+    taxonomy_id: UUID
+    slug: str | None
+    name: str
+    countries: list[str] = Pydantic(description="Sorted; empty: every country")
+    version: int
+    status: VersionStatus
+    terms: list[ServiceTermOut] = Pydantic(description="Root terms in order, children nested")
+
+    @classmethod
+    def of(cls, resolved: ResolvedVersion) -> Self:
+        taxonomy, content = resolved.taxonomy, resolved.content
+        return cls(
+            taxonomy_id=taxonomy.id,
+            slug=taxonomy.slug,
+            name=taxonomy.name,
+            countries=sorted(taxonomy.countries),
+            version=content.version.version,
+            status=content.version.status,
+            terms=[ServiceTermOut.of(n) for n in content.terms],
         )

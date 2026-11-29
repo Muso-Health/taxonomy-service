@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# After a deploy: GET /health must answer 200 {"status": "ok"}, and a write without a token
-# 401. Prints the endpoint and the deployed catalog settings (the catalog URL, the secrets
+# After a deploy: GET /health must answer 200 {"status": "ok"}, a write without a token 401,
+# and a /service read without the X-Api-Key 401. Prints the endpoint and the deployed catalog settings (the catalog URL, the secrets
 # referenced: names and versions, never values).
 #   scripts/deploy/smoke.sh test
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 load_environment "${1:-}"
+# Any id: without the key the answer is 401 before the taxonomy is looked up.
+SERVICE_READ="/service/taxonomies/00000000-0000-4000-8000-000000000000/active"
 
 step "The deployed service ${SERVICE}"
 described="$(read_value '{}' gcloud run services describe "${SERVICE}" --region="${REGION}" \
@@ -36,6 +38,7 @@ if is_dry_run; then
   _show '$' curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "${url}/health"
   _show '$' curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST \
     -H 'Content-Type: application/json' --data '{}' "${url}/taxonomies"
+  _show '$' curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "${url}${SERVICE_READ}"
   exit 0
 fi
 
@@ -53,5 +56,11 @@ code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST \
   die "POST ${url}/taxonomies failed"
 note "${code}"
 [[ "${code}" == "401" ]] || die "a write without a token answered ${code}, expected 401"
+
+step "GET ${url}${SERVICE_READ} without the X-Api-Key"
+code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "${url}${SERVICE_READ}")" ||
+  die "GET ${url}${SERVICE_READ} failed"
+note "${code}"
+[[ "${code}" == "401" ]] || die "a service read without the key answered ${code}, expected 401"
 
 step "Smoke check of ${SERVICE} PASSED (${url})"

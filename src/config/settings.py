@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     catalog_service_key: SecretStr | None = None
     catalog_timeout_seconds: float = Field(default=5.0, gt=0)
 
+    # The X-Api-Key backend consumers send on the /service reads (a secret; no default).
+    # Unset or blank: every /service read is refused.
+    service_read_key: SecretStr | None = None
+
     @field_validator("catalog_url")
     @classmethod
     def _http_base_url(cls, value: str) -> str:

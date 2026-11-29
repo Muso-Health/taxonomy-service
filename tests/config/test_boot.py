@@ -80,3 +80,25 @@ def test_the_main_module_builds_the_app_from_the_environment(database: dict[str,
     )
     assert done.returncode == 0, done.stderr
     assert "booted" in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("configured", "presented", "accepted"),
+    [
+        ("read-key", "read-key", True),
+        (" read-key\n", "read-key", True),  # a secret's trailing newline is not part of it
+        ("read-key", "other", False),
+        ("   ", "", False),  # blank: no key configured
+        (None, "anything", False),
+    ],
+)
+async def test_the_service_read_key_is_wired_from_the_settings(
+    configured: str | None, presented: str, accepted: bool
+) -> None:
+    values = settings(LOCAL)
+    values.service_read_key = SecretStr(configured) if configured is not None else None
+    container = Container.from_settings(values)
+    try:
+        assert container.service_key.matches(presented) is accepted
+    finally:
+        await container.aclose()

@@ -46,13 +46,14 @@ and up) and otherwise start a `postgres:14` container with testcontainers (Docke
 | `TAXONOMY_CATALOG_URL` | the data catalog API's base URL (catalog provider) |
 | `TAXONOMY_CATALOG_SERVICE_KEY` | the catalog service account's key, sent as `X-API-Key` (secret) |
 | `TAXONOMY_CATALOG_TIMEOUT_SECONDS` | per coverage call; default 5 |
+| `TAXONOMY_SERVICE_READ_KEY` | the read key backend consumers send as `X-Api-Key` on `/service` (secret; no default: unset, every `/service` read is 401) |
 
 In dev mode the bearer tokens `dev-persona.admin`, `dev-persona.editor` and
 `dev-persona.reader` are accepted (no verification at all).
 
 ## API
 
-Every route but `/health` needs a valid bearer token (401 otherwise). Errors: 403 not
+Every route but `/health` and `/service/...` needs a valid bearer token (401 otherwise). Errors: 403 not
 covering the content owner team, 404 unknown
 taxonomy/version/term (or no active version), 409 conflicts (writing to a non-draft version,
 a second open version, a used slug, a term code already used by a sibling), 422 invalid
@@ -79,6 +80,21 @@ included): one code may appear under different parents.
 | `GET /taxonomies/{id}/versions/{version}/validation` | stage, snapshots, signatures, status |
 | `POST /taxonomies/{id}/active` | `{"version": n}` promote/roll back; `null` clears |
 | `POST /taxonomies/{id}/versions/{version}/deprecate` | deprecate a validated, non-active version |
+
+**Service reads (machine to machine).** Backend consumers (the semantic analyser, the
+feedback expert) read with the `X-Api-Key` read key (`TAXONOMY_SERVICE_READ_KEY`), never an
+Entra token; the key opens no other route, and a token opens no `/service` route. 401 without
+the right key (before anything is looked up), 404 for an unknown taxonomy or version, or no
+active version.
+
+| Route | |
+| --- | --- |
+| `GET /service/taxonomies/{id}/active` | the active version |
+| `GET /service/taxonomies/{id}/versions/{version}` | a version by number (any status) |
+
+Both answer `{taxonomy_id, slug, name, countries, version, status, terms}`, `terms` the root
+terms in order, each `{code, position, fields: [{key, lang, value}], children: [...]}`
+(`lang` null when the field has none; fields exactly as stored).
 
 Governance (PATCH, submit, sign, active, deprecate) needs the caller to cover the content owner
 team for the taxonomy's countries, asked of the `Membership` port (403 otherwise; signing is
@@ -136,11 +152,11 @@ refuses a dirty tree).
 
 1. `scripts/deploy/provision.sh test` — Artifact Registry repository `taxonomy-service`,
    runtime account `taxonomy-service-test-run@musohealth.iam.gserviceaccount.com`
-   (`roles/cloudsql.client` on the project, `roles/secretmanager.secretAccessor` on its two
+   (`roles/cloudsql.client` on the project, `roles/secretmanager.secretAccessor` on its three
    secrets only), database `taxonomy_test` and user `taxonomy_test` (no password yet) on the
-   existing instance, and the two secrets, **empty**. Idempotent.
+   existing instance, and the three secrets, **empty**. Idempotent.
 2. **Set the secret values, in your own shell** (the scripts never do; nothing is echoed,
-   nothing lands on disk or in the repository). Exactly two values, each as version **1**
+   nothing lands on disk or in the repository). Exactly three values, each as version **1**
    (the versions `config/test.env` pins):
    - **`taxonomy-service-test-db-password`**: the password of the database user
      `taxonomy_test`. Choose one, set it on the user, and store the same value:
@@ -164,13 +180,24 @@ refuses a dirty tree).
      unset CATALOG_KEY
      ```
 
+   - **`taxonomy-service-test-read-key`**: the read key of the backend consumers
+     (`X-Api-Key` on `/service`). Generate it straight into the secret, then hand it to the
+     consumers' operators over a secure channel (`gcloud secrets versions access 1
+     --secret=taxonomy-service-test-read-key --project=musohealth`):
+
+     ```bash
+     openssl rand -base64 32 | tr -d '\n' | gcloud secrets versions add \
+       taxonomy-service-test-read-key --data-file=- --project=musohealth
+     ```
+
 3. `scripts/deploy/build.sh test` — Cloud Build builds and pushes
    `us-central1-docker.pkg.dev/musohealth/taxonomy-service/taxonomy-service:<commit>`.
 4. `scripts/deploy/deploy.sh test` — runs the migration job `taxonomy-service-test-migrate`
    and waits for it, then deploys `taxonomy-service-test` (Cloud SQL attached, settings from an
-   env-vars file, the two secrets as pinned references, `/health` startup and liveness
+   env-vars file, the three secrets as pinned references, `/health` startup and liveness
    probes) and routes 100% of the traffic to the new revision.
-5. `scripts/deploy/smoke.sh test` — `/health` must be 200 and an anonymous write 401; prints
+5. `scripts/deploy/smoke.sh test` — `/health` must be 200, an anonymous write 401 and a
+   `/service` read without the key 401; prints
    the endpoint, the catalog URL and the secrets referenced (names and versions only).
 
 6. `scripts/deploy/seed.sh test` — enters the **community-feedback-categories** taxonomy

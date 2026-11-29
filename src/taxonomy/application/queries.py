@@ -98,9 +98,46 @@ class GetActiveContentReader:
 
     async def __call__(self, taxonomy_id: UUID) -> VersionContent:
         taxonomy = await existing_taxonomy(self._taxonomies, taxonomy_id)
-        if taxonomy.active_version_id is None:
-            raise NoActiveVersion(taxonomy_id)
-        version = await self._versions.get_by_id(taxonomy.active_version_id)
-        if version is None:
-            raise NoActiveVersion(taxonomy_id)
-        return content_of(version)
+        return content_of(await _active_version(self._versions, taxonomy))
+
+
+async def _active_version(
+    versions: TaxonomyVersionRepository, taxonomy: Taxonomy
+) -> TaxonomyVersion:
+    if taxonomy.active_version_id is None:
+        raise NoActiveVersion(taxonomy.id)
+    version = await versions.get_by_id(taxonomy.active_version_id)
+    if version is None:
+        raise NoActiveVersion(taxonomy.id)
+    return version
+
+
+@dataclass(frozen=True, slots=True)
+class ResolveVersion:
+    """`version`: a version number, or None for the active version."""
+
+    taxonomy_id: UUID
+    version: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedVersion:
+    taxonomy: Taxonomy
+    content: VersionContent
+
+
+class ResolveVersionReader:
+    """A taxonomy with one of its versions (by number, or the active one) and its tree, for
+    backend consumers."""
+
+    def __init__(self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository) -> None:
+        self._taxonomies = taxonomies
+        self._versions = versions
+
+    async def __call__(self, request: ResolveVersion) -> ResolvedVersion:
+        taxonomy = await existing_taxonomy(self._taxonomies, request.taxonomy_id)
+        if request.version is None:
+            version = await _active_version(self._versions, taxonomy)
+        else:
+            version = await existing_version(self._versions, taxonomy.id, request.version)
+        return ResolvedVersion(taxonomy=taxonomy, content=content_of(version))

@@ -14,15 +14,18 @@ from taxonomy.domain.errors import Conflict, Forbidden, Invalid, NotFound
 
 
 class NotAuthenticated(Exception):
-    def __init__(self, detail: str) -> None:
+    """401. `scheme`: the WWW-Authenticate challenge (Bearer: Entra; ApiKey: /service)."""
+
+    def __init__(self, detail: str, *, scheme: str = "Bearer") -> None:
         super().__init__(detail)
         self.detail = detail
+        self.scheme = scheme
 
 
 async def _not_authenticated(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, NotAuthenticated)
     return JSONResponse(
-        {"detail": exc.detail}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
+        {"detail": exc.detail}, status_code=401, headers={"WWW-Authenticate": exc.scheme}
     )
 
 
