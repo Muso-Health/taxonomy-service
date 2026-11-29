@@ -72,6 +72,7 @@ def test_the_author_does_not_sign_when_not_covering(
     client: TestClient, membership: InMemoryMembership
 ) -> None:
     membership.grant(ALICE, TEAM_ID)
+    membership.revoke(OID, TEAM_ID)
     tid = _new(client)  # authored by OID, who does not cover the team
     body = _submit(client, tid, ALICE).json()
     assert body["stage"]["signatures"] == []
@@ -119,6 +120,7 @@ def test_signatures_count_until_the_version_is_validated(
         membership.grant(oid, TEAM_ID, countries={"ML"})
     tid = _new(client, required_signatures=2)
     a = add_term(client, tid, code="A")
+    membership.revoke(OID, TEAM_ID)  # the author does not auto-sign
     _submit(client, tid, ALICE)
 
     first = _sign(client, tid, ALICE)
@@ -131,16 +133,18 @@ def test_signatures_count_until_the_version_is_validated(
     assert second["status"] == "validated"
     assert second["validated_at"] is not None
 
-    # Validated is immutable.
+    # Validated is immutable, even for a member of the team.
     terms = f"/taxonomies/{tid}/versions/1/terms"
-    assert client.post(terms, json={"code": "B"}).status_code == 409
-    assert client.patch(f"{terms}/{a}", json={"code": "Z"}).status_code == 409
-    assert client.delete(f"{terms}/{a}").status_code == 409
+    alice = bearer(ALICE)
+    assert client.post(terms, json={"code": "B"}, headers=alice).status_code == 409
+    assert client.patch(f"{terms}/{a}", json={"position": 2}, headers=alice).status_code == 409
+    assert client.delete(f"{terms}/{a}", headers=alice).status_code == 409
     assert _sign(client, tid, ALICE).status_code == 409
 
 
 def test_a_non_covering_signer_is_403(client: TestClient, membership: InMemoryMembership) -> None:
     membership.grant(ALICE, TEAM_ID)
+    membership.revoke(OID, TEAM_ID)
     tid = _new(client)
     _submit(client, tid, ALICE)
     assert _sign(client, tid, MALLORY).status_code == 403
@@ -151,6 +155,7 @@ def test_a_second_signature_by_the_same_user_is_refused(
     client: TestClient, membership: InMemoryMembership
 ) -> None:
     membership.grant(ALICE, TEAM_ID)
+    membership.revoke(OID, TEAM_ID)
     tid = _new(client, required_signatures=3)
     _submit(client, tid, ALICE)
     assert _sign(client, tid, ALICE).status_code == 200

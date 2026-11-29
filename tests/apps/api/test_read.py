@@ -86,7 +86,7 @@ def test_get_a_taxonomys_metadata(client: TestClient) -> None:
     response = client.get(f"/taxonomies/{created['id']}")
     assert response.status_code == 200
     body = response.json()
-    assert body == created
+    assert body == {**created, "can_edit": True}
     assert body["countries"] == ["CI", "ML"]
     assert body["active_version_id"] is None
     assert body["content_owner_team_id"] == TEAM

@@ -55,3 +55,30 @@ def test_membership_failures_are_not_a_forbidden(
     if status == 502:
         # The cause stays in the logs, not in the answer.
         assert "service key" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (MembershipUnavailable("catalog timed out"), 503),
+        (MembershipConfigurationError("catalog refused the service key (401)"), 502),
+        (TeamNotInCatalog(UUID(TEAM)), 409),
+    ],
+)
+def test_editing_and_can_edit_fail_like_signing(
+    client_failing: TestClient, failing: Failing, error: Exception, status: int
+) -> None:
+    failing.error = error
+    created = client_failing.post(
+        "/taxonomies", json={"name": "T", "content_owner_team_id": TEAM}
+    ).json()
+    tid = created["taxonomy"]["id"]
+    before = client_failing.get(f"/taxonomies/{tid}/versions/1").json()
+    terms = f"/taxonomies/{tid}/versions/1/terms"
+    for response in (
+        client_failing.post(terms, json={"code": "A"}),
+        client_failing.post(f"/taxonomies/{tid}/drafts", json={"copy_from_version": 1}),
+        client_failing.get(f"/taxonomies/{tid}"),
+    ):
+        assert response.status_code == status, response.text
+    assert client_failing.get(f"/taxonomies/{tid}/versions/1").json() == before

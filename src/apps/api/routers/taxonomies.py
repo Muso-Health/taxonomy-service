@@ -8,6 +8,7 @@ from apps.api.schemas import (
     ActiveIn,
     CreatedTaxonomyOut,
     OpenDraftIn,
+    TaxonomyDetailOut,
     TaxonomyIn,
     TaxonomyList,
     TaxonomyListItemOut,
@@ -40,6 +41,7 @@ from config.container import (
     build_update_taxonomy,
 )
 from taxonomy.application.active import DeprecateVersion, SetActiveVersion
+from taxonomy.application.authorization import GetTaxonomyDetail
 from taxonomy.application.queries import GetVersion, ListTaxonomies
 from taxonomy.application.taxonomies import CreateTaxonomy, OpenDraft, UpdateTaxonomy
 from taxonomy.application.terms import AddTerm, EditTerm, RemoveTerm
@@ -68,8 +70,12 @@ async def list_taxonomies(
 
 
 @router.get("/{taxonomy_id}")
-async def get_taxonomy(container: ContainerDep, _: CurrentActor, taxonomy_id: UUID) -> TaxonomyOut:
-    return TaxonomyOut.of(await container.query(build_get_taxonomy, taxonomy_id))
+async def get_taxonomy(
+    container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID
+) -> TaxonomyDetailOut:
+    """The metadata, and whether the caller may edit (asks membership, like editing)."""
+    detail = await container.call(build_get_taxonomy, GetTaxonomyDetail(actor.id, taxonomy_id))
+    return TaxonomyDetailOut.of_detail(detail)
 
 
 @router.get("/{taxonomy_id}/versions")
@@ -94,7 +100,7 @@ async def get_active(
     return VersionContentOut.of_content(content)
 
 
-# Draft editing: an authenticated user.
+# Draft editing: a caller covering the content owner team (403 otherwise), checked first.
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -120,6 +126,7 @@ async def create_taxonomy(
     "/{taxonomy_id}/drafts",
     status_code=status.HTTP_201_CREATED,
     responses={
+        403: {"description": "The caller does not cover the content owner team"},
         404: {"description": "No such taxonomy or version to copy, or no active version"},
         409: {"description": "A version is already open: `open_version` names it"},
     },
@@ -129,7 +136,7 @@ async def open_draft(
 ) -> VersionContentOut:
     """The next draft, a deep copy (new term ids) of the active version's tree or of
     `copy_from_version`; returned with its nested tree."""
-    draft = await container.run(
+    draft = await container.call(
         build_open_draft,
         OpenDraft(
             actor=actor.id,
@@ -144,12 +151,15 @@ async def open_draft(
 @router.post(
     TermPath,
     status_code=status.HTTP_201_CREATED,
-    responses={409: {"description": "Not a draft, or the code is used"}},
+    responses={
+        403: {"description": "The caller does not cover the content owner team"},
+        409: {"description": "Not a draft, or the code is used"},
+    },
 )
 async def add_term(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int, body: TermIn
 ) -> TermOut:
-    term = await container.run(
+    term = await container.call(
         build_add_term,
         AddTerm(
             actor=actor.id,
@@ -167,6 +177,7 @@ async def add_term(
 @router.patch(
     TermPath + "/{term_id}",
     responses={
+        403: {"description": "The caller does not cover the content owner team"},
         409: {"description": "Not a draft, or a sibling under the new parent has the code"},
         422: {"description": "A code change (codes are immutable), or an invalid value"},
     },
@@ -180,7 +191,7 @@ async def edit_term(
     body: TermPatch,
 ) -> TermOut:
     sent = body.model_fields_set
-    term = await container.run(
+    term = await container.call(
         build_edit_term,
         EditTerm(
             actor=actor.id,
@@ -199,12 +210,15 @@ async def edit_term(
 @router.delete(
     TermPath + "/{term_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={409: {"description": "Not a draft"}},
+    responses={
+        403: {"description": "The caller does not cover the content owner team"},
+        409: {"description": "Not a draft"},
+    },
 )
 async def remove_term(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, version: int, term_id: UUID
 ) -> Response:
-    await container.run(
+    await container.call(
         build_remove_term,
         RemoveTerm(actor=actor.id, taxonomy_id=taxonomy_id, version=version, term_id=term_id),
     )

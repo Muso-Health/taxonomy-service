@@ -15,6 +15,7 @@ from taxonomy.application.ports.persistence import Repositories
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.values import Field
 from taxonomy.domain.model.version import TaxonomyVersion, Term
+from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from tests.apps.api.conftest import (
     AUTH,
     NOW,
@@ -31,8 +32,10 @@ MISSING = "00000000-0000-4000-8000-000000000000"
 
 
 @pytest.fixture
-def container() -> Container:
-    return Container.in_memory(token_verifier=entra_verifier(), service_read_key=READ_KEY)
+def container(membership: InMemoryMembership) -> Container:
+    return Container.in_memory(
+        token_verifier=entra_verifier(), membership=membership, service_read_key=READ_KEY
+    )
 
 
 @pytest.fixture

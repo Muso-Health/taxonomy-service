@@ -15,9 +15,16 @@ from taxonomy.application.active import (
     SetActiveVersion,
     SetActiveVersionHandler,
 )
+from taxonomy.application.authorization import AsContentOwner
 from taxonomy.application.errors import ConcurrentChange, NotAuthorized
 from taxonomy.application.ports.persistence import Repositories
-from taxonomy.application.taxonomies import UpdateTaxonomy, UpdateTaxonomyHandler
+from taxonomy.application.taxonomies import (
+    OpenDraft,
+    OpenDraftHandler,
+    UpdateTaxonomy,
+    UpdateTaxonomyHandler,
+)
+from taxonomy.application.terms import AddTerm, AddTermHandler
 from taxonomy.application.validation import (
     SignVersion,
     SignVersionHandler,
@@ -280,3 +287,47 @@ async def test_a_stage_completed_during_the_check_refuses_the_late_signature(
     version = await _version(persistence, taxonomy)
     assert version.validation is not None
     assert [s.signer_oid for s in version.validation.signatures] == [AUTHOR]
+
+
+async def test_editing_checks_coverage_before_the_write(
+    persistence: RecordingPersistence, membership: RecordingMembership
+) -> None:
+    taxonomy = await _seed(persistence)
+    add = AsContentOwner(persistence, membership, lambda repos: AddTermHandler(repos.versions))
+    term = await add(AddTerm(actor=ACTOR, taxonomy_id=taxonomy.id, version=1, code="A"))
+    _checked_before_writing(persistence.events)
+    assert (await _version(persistence, taxonomy)).term(term.id).code == "A"
+
+
+async def test_a_refused_edit_opens_no_write(
+    persistence: RecordingPersistence, membership: RecordingMembership
+) -> None:
+    taxonomy = await _seed(persistence)
+    membership.grants.revoke(ACTOR, TEAM)
+    open_draft = AsContentOwner(
+        persistence,
+        membership,
+        lambda repos: OpenDraftHandler(repos.taxonomies, repos.versions, FixedClock()),
+    )
+    with pytest.raises(NotAuthorized):
+        await open_draft(OpenDraft(actor=ACTOR, taxonomy_id=taxonomy.id, copy_from_version=1))
+    assert "write:open" not in persistence.events
+
+
+async def test_an_edit_is_refused_when_the_owner_changed_meanwhile(
+    persistence: RecordingPersistence, membership: RecordingMembership
+) -> None:
+    taxonomy = await _seed(persistence)
+
+    async def move_the_team() -> None:
+        async with persistence.store.writing() as repos:
+            stored = await repos.taxonomies.get(taxonomy.id)
+            assert stored is not None
+            stored.content_owner_team_id = uuid4()
+            await repos.taxonomies.save(stored)
+
+    membership.during = move_the_team
+    add = AsContentOwner(persistence, membership, lambda repos: AddTermHandler(repos.versions))
+    with pytest.raises(ConcurrentChange):
+        await add(AddTerm(actor=ACTOR, taxonomy_id=taxonomy.id, version=1, code="A"))
+    assert (await _version(persistence, taxonomy)).terms == ()

@@ -20,7 +20,10 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def membership() -> InMemoryMembership:
-    return InMemoryMembership()
+    """The caller (OID) is a member of TEAM, so it may edit drafts."""
+    membership = InMemoryMembership()
+    membership.grant(OID, UUID(TEAM))
+    return membership
 
 
 @pytest.fixture

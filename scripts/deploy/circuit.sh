@@ -2,7 +2,8 @@
 # After a deploy: walks the whole governance circuit against the live service, as the user of
 # TOKEN, on a fresh taxonomy (a unique slug per run): create, draft, two terms, submit, sign,
 # validated, active. Exercises Entra (every call) and the REAL catalog coverage call through
-# the membership port (submit and the author's signature ask it for OWNER_TEAM_ID/COUNTRY).
+# the membership port (every term edit, submit and the author's signature ask it for
+# OWNER_TEAM_ID/COUNTRY: a token user not covering it is refused 403 at step 3).
 #   TOKEN=... OWNER_TEAM_ID=<catalog team uuid> COUNTRY=<ISO alpha-2> scripts/deploy/circuit.sh test
 #
 # TOKEN: an Entra access token for THIS service (audience ENTRA_CLIENT_ID, scope

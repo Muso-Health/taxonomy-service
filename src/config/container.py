@@ -3,7 +3,7 @@
 Every use case goes through one of two entry points, so routers never open transactions:
 
     await container.run(build_add_term, command)      # a write: one transaction
-    await container.query(build_get_taxonomy, request)  # a read: one read-only snapshot
+    await container.query(build_list_versions, request)  # a read: one read-only snapshot
     await container.call(build_sign_version, command)  # read, ask membership, then write
 """
 
@@ -16,29 +16,39 @@ from typing import Self
 from apps.api.auth import ServiceKey, TokenVerifier
 from config.settings import Settings
 from taxonomy.application.active import DeprecateVersionHandler, SetActiveVersionHandler
+from taxonomy.application.authorization import AsContentOwner, TaxonomyDetailReader
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
 from taxonomy.application.ports.persistence import Persistence, Repositories
 from taxonomy.application.queries import (
     GetActiveContentReader,
-    GetTaxonomyReader,
     GetVersionContentReader,
     ListTaxonomiesReader,
     ListVersionsReader,
     ResolveVersionReader,
+    VersionContent,
 )
 from taxonomy.application.seed import SeedTaxonomyHandler
 from taxonomy.application.taxonomies import (
     CreateTaxonomyHandler,
+    OpenDraft,
     OpenDraftHandler,
     UpdateTaxonomyHandler,
 )
-from taxonomy.application.terms import AddTermHandler, EditTermHandler, RemoveTermHandler
+from taxonomy.application.terms import (
+    AddTerm,
+    AddTermHandler,
+    EditTerm,
+    EditTermHandler,
+    RemoveTerm,
+    RemoveTermHandler,
+)
 from taxonomy.application.validation import (
     GetValidationReader,
     SignVersionHandler,
     SubmitVersionHandler,
 )
+from taxonomy.domain.model.version import Term
 from taxonomy.infrastructure.acl.catalog_membership import CatalogMembership
 from taxonomy.infrastructure.acl.dev_personas import DEV_PERSONAS, DevTokenVerifier
 from taxonomy.infrastructure.acl.entra import EntraTokenVerifier
@@ -238,20 +248,33 @@ def build_update_taxonomy(deps: Dependencies) -> UpdateTaxonomyHandler:
     return UpdateTaxonomyHandler(deps.persistence, deps.membership, deps.clock)
 
 
-def build_open_draft(repos: Repositories, services: Services) -> OpenDraftHandler:
-    return OpenDraftHandler(repos.taxonomies, repos.versions, services.clock)
+# Editing: only for a caller covering the content owner team (checked before the write).
 
 
-def build_add_term(repos: Repositories, services: Services) -> AddTermHandler:
-    return AddTermHandler(repos.versions)
+def build_open_draft(deps: Dependencies) -> AsContentOwner[OpenDraft, VersionContent]:
+    return AsContentOwner(
+        deps.persistence,
+        deps.membership,
+        lambda repos: OpenDraftHandler(repos.taxonomies, repos.versions, deps.clock),
+    )
 
 
-def build_edit_term(repos: Repositories, services: Services) -> EditTermHandler:
-    return EditTermHandler(repos.versions)
+def build_add_term(deps: Dependencies) -> AsContentOwner[AddTerm, Term]:
+    return AsContentOwner(
+        deps.persistence, deps.membership, lambda repos: AddTermHandler(repos.versions)
+    )
 
 
-def build_remove_term(repos: Repositories, services: Services) -> RemoveTermHandler:
-    return RemoveTermHandler(repos.versions)
+def build_edit_term(deps: Dependencies) -> AsContentOwner[EditTerm, Term]:
+    return AsContentOwner(
+        deps.persistence, deps.membership, lambda repos: EditTermHandler(repos.versions)
+    )
+
+
+def build_remove_term(deps: Dependencies) -> AsContentOwner[RemoveTerm, None]:
+    return AsContentOwner(
+        deps.persistence, deps.membership, lambda repos: RemoveTermHandler(repos.versions)
+    )
 
 
 def build_submit_version(deps: Dependencies) -> SubmitVersionHandler:
@@ -278,8 +301,8 @@ def build_list_taxonomies(repos: Repositories) -> ListTaxonomiesReader:
     return ListTaxonomiesReader(repos.taxonomies, repos.versions)
 
 
-def build_get_taxonomy(repos: Repositories) -> GetTaxonomyReader:
-    return GetTaxonomyReader(repos.taxonomies)
+def build_get_taxonomy(deps: Dependencies) -> TaxonomyDetailReader:
+    return TaxonomyDetailReader(deps.persistence, deps.membership)
 
 
 def build_list_versions(repos: Repositories) -> ListVersionsReader:

@@ -11,7 +11,16 @@ from config.container import Container
 from taxonomy.application.ports.persistence import Repositories
 from taxonomy.infrastructure.acl.entra import EntraTokenVerifier
 from taxonomy.infrastructure.memory.membership import InMemoryMembership
-from tests.support import CLIENT_ID, ISSUER, SCOPE, TENANT, StaticKeySource, sign, valid_claims
+from tests.support import (
+    CLIENT_ID,
+    ISSUER,
+    OID,
+    SCOPE,
+    TENANT,
+    StaticKeySource,
+    sign,
+    valid_claims,
+)
 
 TEAM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
@@ -33,7 +42,11 @@ AUTH = {"Authorization": f"Bearer {sign(valid_claims(exp=4_102_444_800))}"}
 
 @pytest.fixture
 def membership() -> InMemoryMembership:
-    return InMemoryMembership()
+    """The default caller (OID) is a member of TEAM, the content owner of what `create`
+    makes, so it may edit drafts; revoke it to act as an outsider."""
+    membership = InMemoryMembership()
+    membership.grant(OID, UUID(TEAM))
+    return membership
 
 
 @pytest.fixture

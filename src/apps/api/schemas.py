@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, model_validator
 from pydantic import Field as Pydantic
 
+from taxonomy.application.authorization import TaxonomyDetail
 from taxonomy.application.queries import (
     ResolvedVersion,
     TaxonomyListing,
@@ -141,6 +142,17 @@ class TaxonomyListItemOut(TaxonomyOut):
             active_version=listing.active_version,
             versions=[VersionOut.of(v) for v in listing.versions],
         )
+
+
+class TaxonomyDetailOut(TaxonomyOut):
+    can_edit: bool = Pydantic(
+        description="Whether the caller may open drafts and edit their terms (covers the "
+        "content owner team for the taxonomy's countries)"
+    )
+
+    @classmethod
+    def of_detail(cls, detail: TaxonomyDetail) -> Self:
+        return cls(**TaxonomyOut.of(detail.taxonomy).model_dump(), can_edit=detail.can_edit)
 
 
 class TaxonomyList(BaseModel):

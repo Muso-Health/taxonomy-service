@@ -76,14 +76,6 @@ class ListTaxonomiesReader:
         ]
 
 
-class GetTaxonomyReader:
-    def __init__(self, taxonomies: TaxonomyRepository) -> None:
-        self._taxonomies = taxonomies
-
-    async def __call__(self, taxonomy_id: UUID) -> Taxonomy:
-        return await existing_taxonomy(self._taxonomies, taxonomy_id)
-
-
 class ListVersionsReader:
     def __init__(self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository) -> None:
         self._taxonomies = taxonomies
