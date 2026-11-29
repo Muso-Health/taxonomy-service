@@ -55,7 +55,9 @@ In dev mode the bearer tokens `dev-persona.admin`, `dev-persona.editor` and
 Every route but `/health` needs a valid bearer token (401 otherwise). Errors: 403 not
 covering the content owner team, 404 unknown
 taxonomy/version/term (or no active version), 409 conflicts (writing to a non-draft version,
-a second open version, a used slug or term code), 422 invalid input.
+a second open version, a used slug, a term code already used by a sibling), 422 invalid
+input. A term code is unique among its siblings (the terms with the same parent, the roots
+included): one code may appear under different parents.
 
 | Route | |
 | --- | --- |

@@ -42,3 +42,45 @@ async def test_the_migrated_schema_matches_the_tables(migrated_url: str) -> None
     finally:
         await engine.dispose()
     assert diff == []
+
+
+def test_per_parent_term_codes_migrate_over_existing_terms(migrated_url: str) -> None:
+    """0004 over terms written under the per-version rule (globally unique codes), and back."""
+    import asyncio
+    from uuid import uuid4
+
+    from taxonomy.domain.model.version import TaxonomyVersion
+    from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
+    from tests.taxonomy.domain.builders import NOW, a_taxonomy
+
+    async def write() -> TaxonomyVersion:
+        engine = create_async_engine(migrated_url)
+        try:
+            taxonomy = a_taxonomy(slug=None)
+            draft = TaxonomyVersion.first_draft(id=uuid4(), taxonomy_id=taxonomy.id, now=NOW)
+            a = draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
+            draft.add_term(id=uuid4(), code="A1", parent_id=a.id, fields=[])
+            async with PostgresPersistence(engine).writing() as repos:
+                await repos.taxonomies.add(taxonomy)
+                await repos.versions.add(draft)
+            return draft
+        finally:
+            await engine.dispose()
+
+    async def codes(version_id: object) -> list[str]:
+        engine = create_async_engine(migrated_url)
+        try:
+            async with engine.connect() as conn:
+                rows = await conn.scalars(
+                    text("SELECT code FROM term WHERE taxonomy_version_id = :v ORDER BY code"),
+                    {"v": version_id},
+                )
+                return list(rows)
+        finally:
+            await engine.dispose()
+
+    draft = asyncio.run(write())
+    _downgrade(migrated_url, "0003")
+    assert asyncio.run(codes(draft.id)) == ["A", "A1"]
+    _upgrade(migrated_url)
+    assert asyncio.run(codes(draft.id)) == ["A", "A1"]

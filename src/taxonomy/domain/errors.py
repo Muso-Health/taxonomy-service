@@ -45,7 +45,7 @@ class DuplicateVersion(Conflict):
 class DuplicateTermCode(Conflict):
     def __init__(self, code: str | None = None) -> None:
         which = f"code {code!r}" if code is not None else "that code"
-        super().__init__(f"a term with {which} already exists in this version")
+        super().__init__(f"a term with {which} already exists under the same parent")
 
 
 class SlugAlreadyUsed(Conflict):

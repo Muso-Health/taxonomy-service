@@ -16,12 +16,13 @@ from taxonomy.domain.model.validation import Signature, ValidationStage
 from taxonomy.domain.model.values import Field
 from taxonomy.domain.model.version import TaxonomyVersion, Term, VersionStatus, VersionSummary
 from taxonomy.infrastructure.persistence.errors import violated_constraint
+from taxonomy.infrastructure.persistence.schema.tables import SIBLING_CODE
 from taxonomy.infrastructure.persistence.schema.tables import taxonomy_version as tv
 from taxonomy.infrastructure.persistence.schema.tables import term as tm
 from taxonomy.infrastructure.persistence.schema.tables import validation_signature as vsig
 from taxonomy.infrastructure.persistence.schema.tables import validation_stage as vst
 
-_CODE_UNIQUE = "uq_term_taxonomy_version_id_code"
+_CODE_UNIQUE = SIBLING_CODE
 
 
 def fields_to_json(fields: tuple[Field, ...]) -> list[dict[str, str | None]]:
@@ -113,9 +114,9 @@ class SqlTaxonomyVersionRepository:
 
     async def save(self, version: TaxonomyVersion) -> None:
         """Writes the difference between the stored tree and the version's: inserts (parents
-        first), updates, then deletes (cascading to the stored subtree). Code uniqueness is
-        deferred inside the save, so codes may move between terms, and checked before it
-        returns."""
+        first), updates, then deletes (cascading to the stored subtree). Sibling-code
+        uniqueness is deferred inside the save, so codes may move between terms or parents,
+        and checked before it returns."""
         await self._conn.execute(
             update(tv)
             .where(tv.c.id == version.id)

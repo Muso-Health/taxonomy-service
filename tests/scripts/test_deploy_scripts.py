@@ -50,15 +50,24 @@ def repo(tmp_path: Path) -> Path:
     return repo
 
 
-@pytest.fixture
-def config(tmp_path: Path) -> Path:
-    """The committed test configuration with what the operator must set filled in."""
+def _config(tmp_path: Path, client_id: str) -> Path:
+    """The committed test configuration with ENTRA_CLIENT_ID (filled by the operator, or
+    not) replaced by `client_id`."""
     directory = tmp_path / "config"
     directory.mkdir()
     text = (DEPLOY / "config/test.env").read_text()
-    text = text.replace('ENTRA_CLIENT_ID=""', f'ENTRA_CLIENT_ID="{CLIENT_ID}"')
+    text, count = re.subn(
+        r'^ENTRA_CLIENT_ID=".*"$', f'ENTRA_CLIENT_ID="{client_id}"', text, flags=re.M
+    )
+    assert count == 1
     (directory / "test.env").write_text(text)
     return directory
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> Path:
+    """The committed test configuration with what the operator must set filled in."""
+    return _config(tmp_path, CLIENT_ID)
 
 
 def run(
@@ -240,13 +249,14 @@ def test_an_explicit_catalog_url_is_used_as_is(repo: Path, config: Path) -> None
     assert "run services describe data-catalog-engine-test" not in done.stdout
 
 
-def test_the_committed_configuration_waits_for_the_operator(repo: Path) -> None:
-    done, calls = run(repo, "deploy", "test")
+def test_deploy_waits_for_the_operator_to_set_the_client_id(repo: Path, tmp_path: Path) -> None:
+    unset = _config(tmp_path, "")
+    done, calls = run(repo, "deploy", "test", config=unset)
     assert done.returncode != 0
     assert "ENTRA_CLIENT_ID is empty (OPERATOR MUST SET" in done.stderr
     assert calls == []
     # Provisioning and building do not need it.
-    assert run(repo, "provision", "test")[0].returncode == 0
+    assert run(repo, "provision", "test", config=unset)[0].returncode == 0
 
 
 def test_no_secret_value_is_committed() -> None:

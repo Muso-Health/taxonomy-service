@@ -68,9 +68,9 @@ def test_a_new_draft_can_copy_another_versions_tree_with_new_ids() -> None:
     assert draft.version == 2
     assert {t.code for t in draft.terms} == {"A", "A1", "B"}
     assert not {t.id for t in draft.terms} & {t.id for t in source.terms}
-    a1 = draft.term_by_code("A1")
-    assert a1.parent_id == draft.term_by_code("A").id
-    assert a1.fields == source.term_by_code("A1").fields
+    a1 = draft.term_at("A", "A1")
+    assert a1.parent_id == draft.term_at("A").id
+    assert a1.fields == source.term_at("A", "A1").fields
 
 
 def test_copying_from_another_taxonomy_is_refused() -> None:
@@ -148,7 +148,7 @@ def test_an_explicit_position_orders_siblings() -> None:
     assert draft.children_of(None) == (early, late)
 
 
-def test_a_term_code_is_unique_within_the_version() -> None:
+def test_two_root_terms_cannot_share_a_code() -> None:
     draft = a_version()
     draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
     with pytest.raises(DuplicateTermCode):
@@ -156,6 +156,55 @@ def test_a_term_code_is_unique_within_the_version() -> None:
     other = draft.add_term(id=uuid4(), code="B", parent_id=None, fields=[])
     with pytest.raises(DuplicateTermCode):
         draft.edit_term(other.id, code="A")
+
+
+def test_siblings_cannot_share_a_code() -> None:
+    draft = a_version()
+    root = draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
+    draft.add_term(id=uuid4(), code="X", parent_id=root.id, fields=[])
+    with pytest.raises(DuplicateTermCode):
+        draft.add_term(id=uuid4(), code="X", parent_id=root.id, fields=[])
+    other = draft.add_term(id=uuid4(), code="Y", parent_id=root.id, fields=[])
+    with pytest.raises(DuplicateTermCode):
+        draft.edit_term(other.id, code="X")
+
+
+def test_terms_under_different_parents_can_share_a_code() -> None:
+    draft = a_version()
+    other = draft.add_term(id=uuid4(), code="other", parent_id=None, fields=[])
+    nested = draft.add_term(id=uuid4(), code="other", parent_id=other.id, fields=[])
+    a = draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
+    beside = draft.add_term(id=uuid4(), code="other", parent_id=a.id, fields=[])
+    assert [t.code for t in draft.terms] == ["other", "other", "A", "other"]
+    assert draft.term_at("other") == other
+    assert draft.term_at("other", "other") == nested
+    assert draft.term_at("A", "other") == beside
+
+
+def test_a_term_cannot_move_beside_a_sibling_with_its_code() -> None:
+    draft = a_version()
+    a = draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
+    b = draft.add_term(id=uuid4(), code="B", parent_id=None, fields=[])
+    draft.add_term(id=uuid4(), code="X", parent_id=a.id, fields=[])
+    x_under_b = draft.add_term(id=uuid4(), code="X", parent_id=b.id, fields=[])
+    with pytest.raises(DuplicateTermCode):
+        draft.edit_term(x_under_b.id, parent_id=a.id)
+    with pytest.raises(DuplicateTermCode):
+        draft.edit_term(x_under_b.id, parent_id=None, code="A")
+    assert draft.term(x_under_b.id).parent_id == b.id
+    moved = draft.edit_term(x_under_b.id, parent_id=None)
+    assert (moved.parent_id, moved.code) == (None, "X")
+
+
+def test_a_term_is_found_by_its_path_of_codes() -> None:
+    draft = _with_terms(a_version())
+    assert draft.term_at("A", "A1").code == "A1"
+    with pytest.raises(TermNotFound):
+        draft.term_at("A1")
+    with pytest.raises(TermNotFound):
+        draft.term_at("B", "A1")
+    with pytest.raises(InvalidValue):
+        draft.term_at()
 
 
 def test_the_same_code_may_exist_in_another_version() -> None:
@@ -172,6 +221,29 @@ def test_a_constructed_version_with_duplicate_codes_is_rejected() -> None:
                 Term(id=uuid4(), parent_id=None, code="A", position=1, fields=()),
             )
         )
+
+
+def test_a_constructed_version_with_duplicate_sibling_codes_is_rejected() -> None:
+    root = uuid4()
+    with pytest.raises(DuplicateTermCode):
+        a_version(
+            terms=(
+                Term(id=root, parent_id=None, code="A", position=0, fields=()),
+                Term(id=uuid4(), parent_id=root, code="X", position=0, fields=()),
+                Term(id=uuid4(), parent_id=root, code="X", position=1, fields=()),
+            )
+        )
+
+
+def test_a_constructed_version_may_share_codes_across_parents() -> None:
+    root = uuid4()
+    version = a_version(
+        terms=(
+            Term(id=root, parent_id=None, code="other", position=0, fields=()),
+            Term(id=uuid4(), parent_id=root, code="other", position=0, fields=()),
+        )
+    )
+    assert version.term_at("other", "other").parent_id == root
 
 
 def test_a_parent_must_be_a_term_of_the_version() -> None:
@@ -195,8 +267,8 @@ def test_a_position_is_not_negative() -> None:
 
 def test_a_term_is_edited_in_place() -> None:
     draft = _with_terms(a_version())
-    a1 = draft.term_by_code("A1")
-    b = draft.term_by_code("B")
+    a1 = draft.term_at("A", "A1")
+    b = draft.term_at("B")
     fields = [label("Beta un"), Field(key="definition", lang=None, value="Def")]
     edited = draft.edit_term(a1.id, code="B1", parent_id=b.id, fields=fields)
     assert (edited.id, edited.code, edited.parent_id, edited.position) == (a1.id, "B1", b.id, 0)
@@ -208,13 +280,13 @@ def test_a_term_is_edited_in_place() -> None:
 
 def test_a_term_keeps_its_code_when_renamed_to_itself() -> None:
     draft = _with_terms(a_version())
-    a = draft.term_by_code("A")
+    a = draft.term_at("A")
     assert draft.edit_term(a.id, code="A").code == "A"
 
 
 def test_a_term_cannot_become_its_own_ancestor() -> None:
     draft = _with_terms(a_version())
-    a, a1 = draft.term_by_code("A"), draft.term_by_code("A1")
+    a, a1 = draft.term_at("A"), draft.term_at("A", "A1")
     with pytest.raises(InvalidParent):
         draft.edit_term(a.id, parent_id=a.id)
     with pytest.raises(InvalidParent):
@@ -223,7 +295,7 @@ def test_a_term_cannot_become_its_own_ancestor() -> None:
 
 def test_removing_a_term_removes_its_subtree() -> None:
     draft = _with_terms(a_version())
-    a = draft.term_by_code("A")
+    a = draft.term_at("A")
     removed = draft.remove_term(a.id)
     assert len(removed) == 2
     assert [t.code for t in draft.terms] == ["B"]
@@ -240,7 +312,7 @@ def test_unknown_terms_are_not_found() -> None:
 @pytest.mark.parametrize("status", [VersionStatus.IN_VALIDATION, VersionStatus.VALIDATED])
 def test_a_non_draft_version_rejects_every_edit(status: VersionStatus) -> None:
     version = _with_terms(a_version(status=status))
-    a = version.term_by_code("A")
+    a = version.term_at("A")
     before = version.terms
     with pytest.raises(VersionNotEditable):
         version.add_term(id=uuid4(), code="C", parent_id=None, fields=[])

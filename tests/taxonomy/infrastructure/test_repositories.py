@@ -118,7 +118,7 @@ async def test_a_version_round_trips_with_its_term_tree(persistence: Persistence
         None,
         NOW,
     )
-    assert found.term_by_code("A1").fields == tuple(fields)
+    assert found.term_at("A", "A1").fields == tuple(fields)
 
 
 async def test_edits_and_subtree_removals_are_saved(persistence: Persistence) -> None:
@@ -147,7 +147,7 @@ async def test_edits_and_subtree_removals_are_saved(persistence: Persistence) ->
         ("C", b.id),
         ("A", c.id),
     ]
-    assert found.term_by_code("B2").fields == (label("Beta"),)
+    assert found.term_at("B2").fields == (label("Beta"),)
 
 
 async def test_summaries_list_versions_in_order(persistence: Persistence) -> None:
@@ -299,3 +299,45 @@ async def test_the_active_pointer_and_deprecation_are_saved(persistence: Persist
     assert found is not None and found.active_version_id == v2.id
     assert deprecated is not None and deprecated.deprecated_at == NOW
     assert [s.deprecated_at for s in summaries] == [NOW, None]
+
+
+async def test_the_same_code_under_different_parents_round_trips(
+    persistence: Persistence,
+) -> None:
+    draft = await _stored_taxonomy(persistence)
+    group = draft.add_term(id=uuid4(), code="other", parent_id=None, fields=[label("Autre")])
+    category = draft.add_term(id=uuid4(), code="other", parent_id=group.id, fields=[])
+    async with persistence.writing() as repos:
+        await repos.versions.save(draft)
+    async with persistence.writing() as repos:
+        loaded = await repos.versions.get(draft.taxonomy_id, 1)
+        assert loaded is not None
+        a = loaded.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
+        loaded.add_term(id=uuid4(), code="other", parent_id=a.id, fields=[])
+        await repos.versions.save(loaded)
+    async with persistence.reading() as repos:
+        found = await repos.versions.get(draft.taxonomy_id, 1)
+    assert found is not None
+    assert found.term_at("other") == group
+    assert found.term_at("other", "other") == category
+    assert found.term_at("A", "other").parent_id == a.id
+
+
+async def test_a_code_can_move_between_parents_in_one_save(persistence: Persistence) -> None:
+    draft = await _stored_taxonomy(persistence)
+    a = draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
+    b = draft.add_term(id=uuid4(), code="B", parent_id=None, fields=[])
+    x = draft.add_term(id=uuid4(), code="X", parent_id=a.id, fields=[])
+    async with persistence.writing() as repos:
+        await repos.versions.save(draft)
+    async with persistence.writing() as repos:
+        loaded = await repos.versions.get(draft.taxonomy_id, 1)
+        assert loaded is not None
+        loaded.edit_term(x.id, parent_id=b.id)
+        loaded.add_term(id=uuid4(), code="X", parent_id=a.id, fields=[])
+        await repos.versions.save(loaded)
+    async with persistence.reading() as repos:
+        found = await repos.versions.get(draft.taxonomy_id, 1)
+    assert found is not None
+    assert found.term_at("B", "X").id == x.id
+    assert found.term_at("A", "X").id != x.id

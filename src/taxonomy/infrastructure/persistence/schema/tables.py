@@ -11,11 +11,14 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID, ExcludeConstraint
 
 from taxonomy.infrastructure.persistence.schema import metadata
 
 OPEN_STATUSES_SQL = "status IN ('draft', 'in_validation')"
+# The sibling-code rule of the term table (migration 0004).
+SIBLING_CODE = "ex_term_sibling_code"
+ROOT_PARENT = "00000000-0000-0000-0000-000000000000"
 
 taxonomy = Table(
     "taxonomy",
@@ -106,8 +109,17 @@ term = Table(
     Column("position", Integer, nullable=False),
     # [{"key": ..., "lang": ... | null, "value": ...}, ...]
     Column("fields", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
-    # Deferrable so one save may swap or reuse codes; checked before the save returns.
-    UniqueConstraint("taxonomy_version_id", "code", deferrable=True, initially="IMMEDIATE"),
+    # A code is unique among siblings (the roots included: a NULL parent compares as the nil
+    # UUID). Deferrable so one save may swap or move codes; checked before the save returns.
+    ExcludeConstraint(
+        (Column("taxonomy_version_id"), "="),
+        (text(f"coalesce(parent_id, '{ROOT_PARENT}'::uuid)"), "="),
+        (Column("code"), "="),
+        name=SIBLING_CODE,
+        using="btree",
+        deferrable=True,
+        initially="IMMEDIATE",
+    ),
     UniqueConstraint("taxonomy_version_id", "id"),
     # A parent is a term of the same version; removing it removes its subtree.
     ForeignKeyConstraint(

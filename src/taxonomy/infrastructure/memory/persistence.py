@@ -94,9 +94,10 @@ class InMemoryTaxonomyVersionRepository:
         self._state.versions[version.id] = copy.deepcopy(version)
 
     def _ensure_codes_free(self, version: TaxonomyVersion) -> None:
-        codes = [t.code for t in version.terms]
-        if len(set(codes)) != len(codes):
-            raise DuplicateTermCode(next(c for c in codes if codes.count(c) > 1))
+        """What the database guarantees: a code is unique among siblings."""
+        keys = [(t.parent_id, t.code) for t in version.terms]
+        if len(set(keys)) != len(keys):
+            raise DuplicateTermCode(next(c for p, c in keys if keys.count((p, c)) > 1))
 
 
 class InMemoryPersistence:

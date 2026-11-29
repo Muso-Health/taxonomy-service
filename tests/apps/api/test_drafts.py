@@ -157,14 +157,27 @@ def test_add_a_term_with_fields(client: TestClient) -> None:
     assert _term(client, taxonomy_id, "A00")["id"] == term["id"]
 
 
-def test_a_duplicate_code_is_a_conflict(client: TestClient) -> None:
+def test_a_code_used_by_a_sibling_is_a_conflict(client: TestClient) -> None:
     taxonomy_id = create(client)["taxonomy"]["id"]
     a = add_term(client, taxonomy_id, code="A")
     b = add_term(client, taxonomy_id, code="B")
     path = f"/taxonomies/{taxonomy_id}/versions/1/terms"
-    assert client.post(path, json={"code": "A", "parent_id": str(a)}).status_code == 409
+    assert client.post(path, json={"code": "A"}).status_code == 409
     assert client.patch(f"{path}/{b}", json={"code": "A"}).status_code == 409
     assert _term(client, taxonomy_id, "B")["id"] == str(b)
+    client.post(path, json={"code": "X", "parent_id": str(a)})
+    assert client.post(path, json={"code": "X", "parent_id": str(a)}).status_code == 409
+
+
+def test_the_same_code_may_sit_under_different_parents(client: TestClient) -> None:
+    taxonomy_id = create(client)["taxonomy"]["id"]
+    other = add_term(client, taxonomy_id, code="other")
+    path = f"/taxonomies/{taxonomy_id}/versions/1/terms"
+    response = client.post(path, json={"code": "other", "parent_id": str(other)})
+    assert response.status_code == 201
+    content = client.get(f"/taxonomies/{taxonomy_id}/versions/1").json()
+    assert content["terms"][0]["code"] == "other"
+    assert content["terms"][0]["children"][0]["code"] == "other"
 
 
 @pytest.mark.parametrize(

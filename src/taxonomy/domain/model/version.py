@@ -67,8 +67,10 @@ class VersionSummary:
 class TaxonomyVersion:
     """One numbered version of a taxonomy and its term tree.
 
-    Invariants: the number starts at 1; `validated_at` is set exactly when validated; term
-    codes are unique; every parent is a term of this version and the tree has no cycle; only
+    Invariants: the number starts at 1; `validated_at` is set exactly when validated; a term
+    code is unique among its siblings (the terms with the same parent, the roots included),
+    so one code may appear under different parents and a term is identified by its path of
+    codes (`term_at`); every parent is a term of this version and the tree has no cycle; only
     a draft is edited. At most one version of a taxonomy is open (draft or in validation):
     `next_draft` checks it against the existing versions, the store guarantees it.
 
@@ -127,7 +129,7 @@ class TaxonomyVersion:
         self._validation = validation
         self._terms: dict[UUID, Term] = {}
         for term in terms:
-            self._ensure_code_free(term.code)
+            self._ensure_code_free(term.code, term.parent_id)
             self._terms[term.id] = term
         for term in self._terms.values():
             self._ensure_parent(term.id, term.parent_id)
@@ -239,11 +241,25 @@ class TaxonomyVersion:
             raise TermNotFound(term_id)
         return found
 
-    def term_by_code(self, code: str) -> Term:
-        for term in self._terms.values():
-            if term.code == code:
-                return term
-        raise TermNotFound(code)
+    def term_at(self, *path: str) -> Term:
+        """The term reached from the roots by this path of codes: `term_at("other")` is the
+        root term "other", `term_at("other", "other")` its child "other"."""
+        if not path:
+            raise InvalidValue("a path has at least one code")
+        found: Term | None = None
+        for code in path:
+            parent_id = found.id if found is not None else None
+            found = self._child(parent_id, code)
+            if found is None:
+                raise TermNotFound("/".join(path))
+        assert found is not None
+        return found
+
+    def _child(self, parent_id: UUID | None, code: str) -> Term | None:
+        return next(
+            (t for t in self._terms.values() if t.parent_id == parent_id and t.code == code),
+            None,
+        )
 
     def summary(self) -> VersionSummary:
         return VersionSummary(
@@ -342,7 +358,7 @@ class TaxonomyVersion:
             position=self._next_position(parent_id) if position is None else position,
             fields=tuple(fields),
         )
-        self._ensure_code_free(term.code)
+        self._ensure_code_free(term.code, term.parent_id)
         self._terms[term.id] = term
         return term
 
@@ -370,8 +386,8 @@ class TaxonomyVersion:
             edited = replace(edited, position=position)
         if not isinstance(code, Unset):
             edited = replace(edited, code=code)
-            if edited.code != current.code:
-                self._ensure_code_free(edited.code)
+        if (edited.code, edited.parent_id) != (current.code, current.parent_id):
+            self._ensure_code_free(edited.code, edited.parent_id, besides=term_id)
         if not isinstance(fields, Unset):
             edited = replace(edited, fields=tuple(fields))
         self._terms[term_id] = edited
@@ -397,8 +413,12 @@ class TaxonomyVersion:
         if not self.is_editable:
             raise VersionNotEditable(self.version, self.status.value)
 
-    def _ensure_code_free(self, code: str) -> None:
-        if any(t.code == code for t in self._terms.values()):
+    def _ensure_code_free(
+        self, code: str, parent_id: UUID | None, *, besides: UUID | None = None
+    ) -> None:
+        """No sibling (same parent; `besides`: the term itself, when edited) has the code."""
+        found = self._child(parent_id, code)
+        if found is not None and found.id != besides:
             raise DuplicateTermCode(code)
 
     def _ensure_parent(self, term_id: UUID, parent_id: UUID | None) -> None:
