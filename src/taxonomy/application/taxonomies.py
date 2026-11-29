@@ -4,10 +4,12 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from taxonomy.application.authorization import Owner, ensure_content_owner
+from taxonomy.application.errors import NoActiveVersionToCopy
 from taxonomy.application.lookups import existing_taxonomy, existing_version
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
 from taxonomy.application.ports.persistence import Persistence
+from taxonomy.application.queries import VersionContent, content_of
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.values import UNSET, Unset
 from taxonomy.domain.model.version import TaxonomyVersion, VersionStatus, VersionSummary
@@ -64,6 +66,8 @@ class CreateTaxonomyHandler:
 
 @dataclass(frozen=True, slots=True)
 class OpenDraft:
+    """`copy_from_version`: the version whose tree the draft copies; None: the active one."""
+
     actor: str
     taxonomy_id: UUID
     copy_from_version: int | None = None
@@ -71,8 +75,10 @@ class OpenDraft:
 
 
 class OpenDraftHandler:
-    """Opens the next draft, refused while a version is open; optionally a copy of an
-    existing version's tree. The taxonomy is locked first, so concurrent openings queue."""
+    """Opens the next draft with a deep copy (new term ids) of a version's tree: the given
+    version, else the active one (none active: the version must be given). Refused while a
+    version is open, naming it. The taxonomy is locked first, so concurrent openings
+    queue."""
 
     def __init__(
         self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository, clock: Clock
@@ -81,14 +87,11 @@ class OpenDraftHandler:
         self._versions = versions
         self._clock = clock
 
-    async def __call__(self, command: OpenDraft) -> VersionSummary:
-        await existing_taxonomy(self._taxonomies, command.taxonomy_id)
-        existing = await self._versions.summaries(command.taxonomy_id)
-        source = (
-            await existing_version(self._versions, command.taxonomy_id, command.copy_from_version)
-            if command.copy_from_version is not None
-            else None
-        )
+    async def __call__(self, command: OpenDraft) -> VersionContent:
+        taxonomy = await existing_taxonomy(self._taxonomies, command.taxonomy_id)
+        existing = await self._versions.summaries(taxonomy.id)
+        TaxonomyVersion.ensure_none_open(existing)
+        source = await self._source(taxonomy, command.copy_from_version)
         draft = TaxonomyVersion.next_draft(
             id=uuid4(),
             taxonomy_id=command.taxonomy_id,
@@ -99,7 +102,19 @@ class OpenDraftHandler:
             author_oid=command.actor,
         )
         await self._versions.add(draft)
-        return draft.summary()
+        return content_of(draft)
+
+    async def _source(self, taxonomy: Taxonomy, number: int | None) -> TaxonomyVersion:
+        if number is not None:
+            return await existing_version(self._versions, taxonomy.id, number)
+        active = (
+            await self._versions.get_by_id(taxonomy.active_version_id)
+            if taxonomy.active_version_id is not None
+            else None
+        )
+        if active is None:
+            raise NoActiveVersionToCopy(taxonomy.id)
+        return active
 
 
 @dataclass(frozen=True, slots=True)

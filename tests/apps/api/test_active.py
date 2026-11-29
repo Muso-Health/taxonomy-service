@@ -11,12 +11,19 @@ MALLORY = "mallory-oid"
 
 
 def _validated_versions(client: TestClient, membership: InMemoryMembership, count: int) -> str:
-    """A taxonomy with `count` validated versions (terms V1, V2, ...) and no open one."""
+    """A taxonomy with `count` validated versions (version n holds the term Vn only) and no
+    open one."""
     membership.grant(OID, UUID(TEAM))
     tid: str = create(client)["taxonomy"]["id"]
     for number in range(1, count + 1):
         if number > 1:
-            assert client.post(f"/taxonomies/{tid}/drafts", json={}).status_code == 201
+            opened = client.post(f"/taxonomies/{tid}/drafts", json={"copy_from_version": 1})
+            assert opened.status_code == 201
+            copied = opened.json()["terms"][0]["id"]
+            assert (
+                client.delete(f"/taxonomies/{tid}/versions/{number}/terms/{copied}").status_code
+                == 204
+            )
         add_term(client, tid, number, code=f"V{number}")
         submitted = client.post(f"/taxonomies/{tid}/versions/{number}/submit")
         assert submitted.json()["status"] == "validated", submitted.text

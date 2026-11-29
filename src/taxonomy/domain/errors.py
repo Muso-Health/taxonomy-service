@@ -32,9 +32,14 @@ class VersionNotEditable(Conflict):
 
 
 class VersionAlreadyOpen(Conflict):
-    def __init__(self, version: int | None = None) -> None:
+    """Names the open version when known, so a caller can open it instead."""
+
+    def __init__(self, version: int | None = None, status: str | None = None) -> None:
+        self.version = version
+        self.status = status
         which = f"version {version}" if version is not None else "a version"
-        super().__init__(f"{which} is already open (draft or in validation)")
+        state = status if status is not None else "draft or in validation"
+        super().__init__(f"{which} is already open ({state}): only one version is open at a time")
 
 
 class DuplicateVersion(Conflict):
@@ -46,6 +51,14 @@ class DuplicateTermCode(Conflict):
     def __init__(self, code: str | None = None) -> None:
         which = f"code {code!r}" if code is not None else "that code"
         super().__init__(f"a term with {which} already exists under the same parent")
+
+
+class TermCodeImmutable(Invalid):
+    def __init__(self, code: str) -> None:
+        super().__init__(
+            f"a term's code is immutable: {code!r} is set when the term is created and an "
+            "edit cannot change it"
+        )
 
 
 class SlugAlreadyUsed(Conflict):

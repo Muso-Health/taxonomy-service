@@ -71,9 +71,9 @@ included): one code may appear under different parents.
 | `GET /taxonomies/{id}/versions` | versions and their status |
 | `GET /taxonomies/{id}/versions/{version}` | the version's nested term tree, any status (draft and in validation included) |
 | `GET /taxonomies/{id}/active` | the active version's term tree |
-| `POST /taxonomies/{id}/drafts` | open the next draft, optionally `copy_from_version` |
+| `POST /taxonomies/{id}/drafts` | open the next draft, a deep copy (new term ids, same codes, fields, positions) of the active version or of `copy_from_version`; returns it with its tree. 409 while a version is open, with `open_version` `{version, status}` naming it; 404 when nothing is active and no version is named |
 | `POST /taxonomies/{id}/versions/{version}/terms` | add a term to a draft |
-| `PATCH /taxonomies/{id}/versions/{version}/terms/{term_id}` | edit code, position, parent, fields |
+| `PATCH /taxonomies/{id}/versions/{version}/terms/{term_id}` | edit fields, position, parent; the code is immutable (a different `code` is 422) |
 | `DELETE /taxonomies/{id}/versions/{version}/terms/{term_id}` | remove a term and its subtree |
 | `PATCH /taxonomies/{id}` | change metadata; team and countries frozen while a version is in validation |
 | `POST /taxonomies/{id}/versions/{version}/submit` | open the validation; the author auto-signs when covering |

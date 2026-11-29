@@ -160,7 +160,8 @@ class OpenDraftIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     copy_from_version: int | None = Pydantic(
-        default=None, description="Copy the term tree of this version of the taxonomy"
+        default=None,
+        description="The version whose term tree the draft copies; null: the active version",
     )
     label: str | None = None
 
@@ -184,7 +185,8 @@ class TermIn(BaseModel):
 
 class TermPatch(BaseModel):
     """Only the members sent change. `parent_id: null` moves the term to the root; the
-    other members cannot be null."""
+    other members cannot be null. The code is immutable: `code` may only repeat the term's
+    own code (422 otherwise)."""
 
     model_config = ConfigDict(extra="forbid")
 

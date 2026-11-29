@@ -11,6 +11,7 @@ from taxonomy.domain.errors import (
     InvalidParent,
     InvalidValue,
     SignerNotCovering,
+    TermCodeImmutable,
     TermNotFound,
     VersionAlreadyOpen,
     VersionNotDeprecatable,
@@ -167,9 +168,7 @@ class TaxonomyVersion:
         """The next draft: numbered after the highest existing version, refused while one is
         open. `copy_of` (a version of the same taxonomy) gives it a copy of that tree. The
         author is who opened it (auto-signs on submission when covering)."""
-        for summary in existing:
-            if summary.status in OPEN_STATUSES:
-                raise VersionAlreadyOpen(summary.version)
+        cls.ensure_none_open(existing)
         if copy_of is not None and copy_of.taxonomy_id != taxonomy_id:
             raise InvalidValue("a draft copies a version of its own taxonomy")
         number = max((s.version for s in existing), default=0) + 1
@@ -185,6 +184,13 @@ class TaxonomyVersion:
             author_oid=author_oid,
             terms=terms,
         )
+
+    @staticmethod
+    def ensure_none_open(existing: Sequence[VersionSummary]) -> None:
+        """A new draft opens only when no version of the taxonomy is open."""
+        for summary in existing:
+            if summary.status in OPEN_STATUSES:
+                raise VersionAlreadyOpen(summary.version, summary.status.value)
 
     @classmethod
     def seeded(
@@ -398,9 +404,11 @@ class TaxonomyVersion:
         fields: Iterable[Field] | Unset = UNSET,
     ) -> Term:
         """Changes what is given. A term moved to another parent without a position goes
-        after its new last sibling."""
+        after its new last sibling. The code is immutable: given, it must be the term's own."""
         self._ensure_editable()
         current = self.term(term_id)
+        if not isinstance(code, Unset) and code != current.code:
+            raise TermCodeImmutable(current.code)
         edited = current
         if not isinstance(parent_id, Unset) and parent_id != current.parent_id:
             self._ensure_parent(term_id, parent_id)
@@ -410,9 +418,7 @@ class TaxonomyVersion:
             edited = replace(edited, parent_id=parent_id, position=new_position)
         elif not isinstance(position, Unset):
             edited = replace(edited, position=position)
-        if not isinstance(code, Unset):
-            edited = replace(edited, code=code)
-        if (edited.code, edited.parent_id) != (current.code, current.parent_id):
+        if edited.parent_id != current.parent_id:
             self._ensure_code_free(edited.code, edited.parent_id, besides=term_id)
         if not isinstance(fields, Unset):
             edited = replace(edited, fields=tuple(fields))

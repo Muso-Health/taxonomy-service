@@ -119,11 +119,16 @@ async def create_taxonomy(
 @router.post(
     "/{taxonomy_id}/drafts",
     status_code=status.HTTP_201_CREATED,
-    responses={409: {"description": "A version is already open"}},
+    responses={
+        404: {"description": "No such taxonomy or version to copy, or no active version"},
+        409: {"description": "A version is already open: `open_version` names it"},
+    },
 )
 async def open_draft(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, body: OpenDraftIn
-) -> VersionOut:
+) -> VersionContentOut:
+    """The next draft, a deep copy (new term ids) of the active version's tree or of
+    `copy_from_version`; returned with its nested tree."""
     draft = await container.run(
         build_open_draft,
         OpenDraft(
@@ -133,7 +138,7 @@ async def open_draft(
             label=body.label,
         ),
     )
-    return VersionOut.of(draft)
+    return VersionContentOut.of_content(draft)
 
 
 @router.post(
@@ -160,7 +165,11 @@ async def add_term(
 
 
 @router.patch(
-    TermPath + "/{term_id}", responses={409: {"description": "Not a draft, or the code is used"}}
+    TermPath + "/{term_id}",
+    responses={
+        409: {"description": "Not a draft, or a sibling under the new parent has the code"},
+        422: {"description": "A code change (codes are immutable), or an invalid value"},
+    },
 )
 async def edit_term(
     container: ContainerDep,

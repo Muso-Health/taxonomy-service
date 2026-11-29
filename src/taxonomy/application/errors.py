@@ -61,3 +61,10 @@ class NoValidation(NotFoundError):
 class NoActiveVersion(NotFoundError):
     def __init__(self, taxonomy_id: UUID) -> None:
         super().__init__(f"taxonomy {taxonomy_id} has no active version")
+
+
+class NoActiveVersionToCopy(NotFoundError):
+    def __init__(self, taxonomy_id: UUID) -> None:
+        super().__init__(
+            f"taxonomy {taxonomy_id} has no active version to copy: name copy_from_version"
+        )

@@ -10,7 +10,7 @@ from taxonomy.application.errors import (
     NotAuthorized,
     NotFoundError,
 )
-from taxonomy.domain.errors import Conflict, Forbidden, Invalid, NotFound
+from taxonomy.domain.errors import Conflict, Forbidden, Invalid, NotFound, VersionAlreadyOpen
 
 
 class NotAuthenticated(Exception):
@@ -36,6 +36,15 @@ def _status(code: int) -> Callable[[Request, Exception], Awaitable[JSONResponse]
     return handle
 
 
+async def _version_already_open(request: Request, exc: Exception) -> JSONResponse:
+    """409 naming the open version (null when unknown), for the editor to open it instead."""
+    assert isinstance(exc, VersionAlreadyOpen)
+    open_version = (
+        {"version": exc.version, "status": exc.status} if exc.version is not None else None
+    )
+    return JSONResponse({"detail": str(exc), "open_version": open_version}, status_code=409)
+
+
 async def _membership_misconfigured(request: Request, exc: Exception) -> JSONResponse:
     # The cause (logged by the adapter) is for operators, not callers.
     return JSONResponse(
@@ -56,6 +65,7 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotAuthenticated, _not_authenticated)
     app.add_exception_handler(Invalid, _status(422))
     app.add_exception_handler(Conflict, _status(409))
+    app.add_exception_handler(VersionAlreadyOpen, _version_already_open)
     app.add_exception_handler(NotFound, _status(404))
     app.add_exception_handler(Forbidden, _status(403))
     app.add_exception_handler(NotAuthorized, _status(403))

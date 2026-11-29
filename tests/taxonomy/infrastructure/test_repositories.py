@@ -133,7 +133,7 @@ async def test_edits_and_subtree_removals_are_saved(persistence: Persistence) ->
     async with persistence.writing() as repos:
         loaded = await repos.versions.get(draft.taxonomy_id, 1)
         assert loaded is not None
-        loaded.edit_term(b.id, code="B2", fields=[label("Beta")])
+        loaded.edit_term(b.id, fields=[label("Beta")])
         loaded.remove_term(a1.id)
         c = loaded.add_term(id=uuid4(), code="C", parent_id=b.id, fields=[])
         loaded.edit_term(a.id, parent_id=c.id)
@@ -143,11 +143,11 @@ async def test_edits_and_subtree_removals_are_saved(persistence: Persistence) ->
         found = await repos.versions.get(draft.taxonomy_id, 1)
     assert found is not None
     assert [(t.code, t.parent_id) for t in found.terms] == [
-        ("B2", None),
+        ("B", None),
         ("C", b.id),
         ("A", c.id),
     ]
-    assert found.term_at("B2").fields == (label("Beta"),)
+    assert found.term_at("B").fields == (label("Beta"),)
 
 
 async def test_summaries_list_versions_in_order(persistence: Persistence) -> None:
@@ -180,23 +180,25 @@ async def test_the_store_refuses_a_duplicate_version_number(persistence: Persist
             )
 
 
-async def test_codes_can_be_swapped_in_one_save(persistence: Persistence) -> None:
+async def test_same_code_terms_can_swap_parents_in_one_save(persistence: Persistence) -> None:
     draft = await _stored_taxonomy(persistence)
     a = draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
     b = draft.add_term(id=uuid4(), code="B", parent_id=None, fields=[])
+    xa = draft.add_term(id=uuid4(), code="X", parent_id=a.id, fields=[])
+    xb = draft.add_term(id=uuid4(), code="X", parent_id=b.id, fields=[])
     async with persistence.writing() as repos:
         await repos.versions.save(draft)
     async with persistence.writing() as repos:
         loaded = await repos.versions.get(draft.taxonomy_id, 1)
         assert loaded is not None
-        loaded.edit_term(a.id, code="T")
-        loaded.edit_term(b.id, code="A")
-        loaded.edit_term(a.id, code="B")
+        loaded.edit_term(xa.id, parent_id=None)
+        loaded.edit_term(xb.id, parent_id=a.id)
+        loaded.edit_term(xa.id, parent_id=b.id)
         await repos.versions.save(loaded)
     async with persistence.reading() as repos:
         found = await repos.versions.get(draft.taxonomy_id, 1)
     assert found is not None
-    assert (found.term(a.id).code, found.term(b.id).code) == ("B", "A")
+    assert (found.term(xa.id).parent_id, found.term(xb.id).parent_id) == (b.id, a.id)
 
 
 async def test_required_signatures_and_author_round_trip(persistence: Persistence) -> None:

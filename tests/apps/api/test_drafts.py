@@ -1,10 +1,11 @@
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from config.container import Container
+from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from tests.apps.api.conftest import TEAM, add_term, create, through_validation
 from tests.support import OID
 
@@ -74,26 +75,65 @@ def _submit(client: TestClient, container: Container, taxonomy_id: str, number: 
     through_validation(client, container, taxonomy_id, number, complete=False)
 
 
+def _activate(
+    client: TestClient, membership: InMemoryMembership, taxonomy_id: str, number: int
+) -> None:
+    membership.grant(OID, UUID(TEAM))
+    response = client.post(f"/taxonomies/{taxonomy_id}/active", json={"version": number})
+    assert response.status_code == 200, response.text
+
+
 def test_no_draft_opens_while_a_version_is_open(client: TestClient, container: Container) -> None:
+    """The 409 names the open version, so the editor can open it instead."""
     taxonomy_id = create(client)["taxonomy"]["id"]
     response = client.post(f"/taxonomies/{taxonomy_id}/drafts", json={})
     assert response.status_code == 409
+    body = response.json()
+    assert body["open_version"] == {"version": 1, "status": "draft"}
+    assert "version 1 is already open" in body["detail"]
     _submit(client, container, taxonomy_id, 1)
-    assert client.post(f"/taxonomies/{taxonomy_id}/drafts", json={}).status_code == 409
+    response = client.post(f"/taxonomies/{taxonomy_id}/drafts", json={"copy_from_version": 1})
+    assert response.status_code == 409
+    assert response.json()["open_version"] == {"version": 1, "status": "in_validation"}
     versions = client.get(f"/taxonomies/{taxonomy_id}/versions").json()["items"]
     assert [v["version"] for v in versions] == [1]
 
 
-def test_a_new_draft_takes_the_next_number(client: TestClient, container: Container) -> None:
+def test_a_new_draft_copies_the_active_version_by_default(
+    client: TestClient, container: Container, membership: InMemoryMembership
+) -> None:
     taxonomy_id = create(client)["taxonomy"]["id"]
-    add_term(client, taxonomy_id, code="A")
+    a = add_term(client, taxonomy_id, code="A", fields=[{"key": "label", "value": "Alpha"}])
+    add_term(client, taxonomy_id, code="other", parent_id=str(a), position=3)
     _validate(client, container, taxonomy_id, 1)
+    _activate(client, membership, taxonomy_id, 1)
     response = client.post(f"/taxonomies/{taxonomy_id}/drafts", json={"label": "2027"})
     assert response.status_code == 201
     draft = response.json()
     assert (draft["version"], draft["status"], draft["label"]) == (2, "draft", "2027")
     assert draft["author_oid"] == OID
-    assert client.get(f"/taxonomies/{taxonomy_id}/versions/2").json()["terms"] == []
+    # The response is the new draft with its (copied) nested tree.
+    assert draft == client.get(f"/taxonomies/{taxonomy_id}/versions/2").json()
+    [group] = draft["terms"]
+    assert group["id"] != str(a)
+    assert (group["code"], group["position"]) == ("A", 0)
+    assert group["fields"] == [{"key": "label", "lang": None, "value": "Alpha"}]
+    [child] = group["children"]
+    assert (child["code"], child["position"], child["parent_id"]) == ("other", 3, group["id"])
+
+
+def test_without_an_active_version_the_version_to_copy_is_named(
+    client: TestClient, container: Container
+) -> None:
+    taxonomy_id = create(client)["taxonomy"]["id"]
+    add_term(client, taxonomy_id, code="A")
+    _validate(client, container, taxonomy_id, 1)
+    response = client.post(f"/taxonomies/{taxonomy_id}/drafts", json={})
+    assert response.status_code == 404
+    assert "no active version" in response.json()["detail"]
+    named = client.post(f"/taxonomies/{taxonomy_id}/drafts", json={"copy_from_version": 1})
+    assert named.status_code == 201
+    assert [t["code"] for t in named.json()["terms"]] == ["A"]
 
 
 def test_a_new_draft_can_copy_an_existing_version(client: TestClient, container: Container) -> None:
@@ -103,6 +143,7 @@ def test_a_new_draft_can_copy_an_existing_version(client: TestClient, container:
     _validate(client, container, taxonomy_id, 1)
     response = client.post(f"/taxonomies/{taxonomy_id}/drafts", json={"copy_from_version": 1})
     assert response.status_code == 201
+    assert response.json()["version"] == 2
     copy = client.get(f"/taxonomies/{taxonomy_id}/versions/2").json()["terms"]
     assert [(t["code"], [c["code"] for c in t["children"]]) for t in copy] == [("A", ["A1"])]
     assert copy[0]["id"] != str(a)
@@ -163,9 +204,11 @@ def test_a_code_used_by_a_sibling_is_a_conflict(client: TestClient) -> None:
     b = add_term(client, taxonomy_id, code="B")
     path = f"/taxonomies/{taxonomy_id}/versions/1/terms"
     assert client.post(path, json={"code": "A"}).status_code == 409
-    assert client.patch(f"{path}/{b}", json={"code": "A"}).status_code == 409
     assert _term(client, taxonomy_id, "B")["id"] == str(b)
-    client.post(path, json={"code": "X", "parent_id": str(a)})
+    xa = add_term(client, taxonomy_id, code="X", parent_id=str(a))
+    add_term(client, taxonomy_id, code="X", parent_id=str(b))
+    assert client.patch(f"{path}/{xa}", json={"parent_id": str(b)}).status_code == 409
+    assert _term(client, taxonomy_id, "A")["children"][0]["id"] == str(xa)
     assert client.post(path, json={"code": "X", "parent_id": str(a)}).status_code == 409
 
 
@@ -198,16 +241,27 @@ def test_invalid_terms_are_422(client: TestClient, body: dict[str, Any]) -> None
     assert client.get(f"/taxonomies/{taxonomy_id}/versions/1").json()["terms"] == []
 
 
-def test_edit_a_terms_code_position_parent_and_fields(client: TestClient) -> None:
+def test_a_terms_code_is_immutable(client: TestClient) -> None:
+    taxonomy_id = create(client)["taxonomy"]["id"]
+    a = add_term(client, taxonomy_id, code="A", fields=[{"key": "label", "value": "Alpha"}])
+    path = f"/taxonomies/{taxonomy_id}/versions/1/terms/{a}"
+    before = client.get(f"/taxonomies/{taxonomy_id}/versions/1").json()
+
+    renamed = client.patch(path, json={"code": "A0", "position": 5})
+    assert renamed.status_code == 422
+    assert "code" in renamed.json()["detail"] and "immutable" in renamed.json()["detail"]
+    assert client.get(f"/taxonomies/{taxonomy_id}/versions/1").json() == before
+    # Sending the term's own code (a whole term echoed back) is not a change.
+    same = client.patch(path, json={"code": "A", "position": 5})
+    assert same.status_code == 200
+    assert (same.json()["code"], same.json()["position"]) == ("A", 5)
+
+
+def test_edit_a_terms_position_parent_and_fields(client: TestClient) -> None:
     taxonomy_id = create(client)["taxonomy"]["id"]
     a = add_term(client, taxonomy_id, code="A", fields=[{"key": "label", "value": "Alpha"}])
     b = add_term(client, taxonomy_id, code="B")
     path = f"/taxonomies/{taxonomy_id}/versions/1/terms/{a}"
-
-    renamed = client.patch(path, json={"code": "A0"})
-    assert renamed.status_code == 200
-    assert renamed.json()["code"] == "A0"
-    assert renamed.json()["fields"] == [{"key": "label", "lang": None, "value": "Alpha"}]
 
     moved = client.patch(path, json={"parent_id": str(b), "position": 3}).json()
     assert (moved["parent_id"], moved["position"]) == (str(b), 3)
@@ -215,13 +269,18 @@ def test_edit_a_terms_code_position_parent_and_fields(client: TestClient) -> Non
     fields = [
         {"key": "label", "lang": "fr", "value": "Alpha"},
         {"key": "label", "lang": "bm", "value": "A"},
+        {"key": "definition", "lang": "en", "value": "First"},
+        {"key": "inclusion", "lang": None, "value": "a"},
+        {"key": "exclusion", "lang": None, "value": "b"},
+        {"key": "example", "lang": "fr", "value": "c"},
+        {"key": "provenance", "lang": None, "value": "seed"},
     ]
     refielded = client.patch(path, json={"fields": fields}).json()
     assert refielded["fields"] == fields
 
     to_root = client.patch(path, json={"parent_id": None}).json()
-    assert (to_root["parent_id"], to_root["code"]) == (None, "A0")
-    assert _term(client, taxonomy_id, "A0")["fields"] == fields
+    assert (to_root["parent_id"], to_root["code"]) == (None, "A")
+    assert _term(client, taxonomy_id, "A")["fields"] == fields
 
 
 def test_an_edit_cannot_create_a_cycle_or_clear_required_values(client: TestClient) -> None:
@@ -248,7 +307,7 @@ def test_delete_a_term_and_its_subtree(client: TestClient) -> None:
     content = client.get(f"/taxonomies/{taxonomy_id}/versions/1").json()
     assert [(t["code"], t["children"]) for t in content["terms"]] == [("B", [])]
     assert client.delete(f"{path}/{a}").status_code == 404
-    assert client.patch(f"{path}/{a1}", json={"code": "Z"}).status_code == 404
+    assert client.patch(f"{path}/{a1}", json={"position": 1}).status_code == 404
 
 
 def test_terms_of_an_unknown_version_are_404(client: TestClient) -> None:
@@ -260,7 +319,9 @@ def test_terms_of_an_unknown_version_are_404(client: TestClient) -> None:
     )
     other = create(client, slug="other")["taxonomy"]["id"]
     assert (
-        client.patch(f"/taxonomies/{other}/versions/1/terms/{term}", json={"code": "Z"}).status_code
+        client.patch(
+            f"/taxonomies/{other}/versions/1/terms/{term}", json={"position": 1}
+        ).status_code
         == 404
     )
 
@@ -279,7 +340,15 @@ def test_writing_to_a_non_draft_version_is_refused(
     before = client.get(f"/taxonomies/{taxonomy_id}/versions/1").json()
 
     assert client.post(path, json={"code": "B"}).status_code == 409
-    assert client.patch(f"{path}/{a}", json={"code": "Z"}).status_code == 409
+    for patch in (
+        {"fields": [{"key": "label", "lang": "bm", "value": "x"}]},
+        {"position": 4},
+        {"parent_id": None},
+        {"code": "Z"},
+    ):
+        refused = client.patch(f"{path}/{a}", json=patch)
+        assert refused.status_code == 409, patch
+        assert f"version 1 is {status}" in refused.json()["detail"]
     assert client.delete(f"{path}/{a}").status_code == 409
     after = client.get(f"/taxonomies/{taxonomy_id}/versions/1").json()
     assert after == before

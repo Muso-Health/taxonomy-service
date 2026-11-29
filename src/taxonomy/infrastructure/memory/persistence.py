@@ -71,7 +71,7 @@ class InMemoryTaxonomyVersionRepository:
             if other.version == version.version:
                 raise DuplicateVersion(version.version)
             if other.is_open and version.is_open:
-                raise VersionAlreadyOpen(other.version)
+                raise VersionAlreadyOpen(other.version, other.status.value)
         self._ensure_codes_free(version)
         self._state.versions[version.id] = copy.deepcopy(version)
 

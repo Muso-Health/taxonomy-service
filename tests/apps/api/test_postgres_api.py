@@ -56,7 +56,7 @@ async def test_create_edit_and_read_a_draft(api: httpx.AsyncClient) -> None:
     a1 = (await _json(await api.post(terms, json={"code": "A1", "parent_id": a}), 201))["id"]
     await _json(await api.post(terms, json={"code": "B"}), 201)
     assert (await api.post(terms, json={"code": "B"})).status_code == 409
-    await _json(await api.patch(f"{terms}/{a1}", json={"code": "A01", "position": 4}), 200)
+    await _json(await api.patch(f"{terms}/{a1}", json={"position": 4}), 200)
     assert (await api.delete(f"{terms}/{a}")).status_code == 204
 
     content = await _json(await api.get(f"/taxonomies/{tid}/versions/1"), 200)
@@ -80,7 +80,7 @@ async def test_validated_versions_are_immutable_activated_and_rolled_back(
     submitted = await _json(await api.post(f"/taxonomies/{tid}/versions/1/submit"), 200)
     assert submitted["status"] == "validated"
     assert (await api.post(terms, json={"code": "B"})).status_code == 409
-    assert (await api.patch(f"{terms}/{a}", json={"code": "Z"})).status_code == 409
+    assert (await api.patch(f"{terms}/{a}", json={"position": 3})).status_code == 409
     assert (await api.delete(f"{terms}/{a}")).status_code == 409
 
     await _json(await api.post(f"/taxonomies/{tid}/active", json={"version": 1}), 200)

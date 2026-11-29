@@ -101,7 +101,8 @@ def _validate_v1(client: TestClient, container: Container, taxonomy_id: str) -> 
 def test_versions_are_listed_with_their_status(client: TestClient, container: Container) -> None:
     taxonomy_id = create(client)["taxonomy"]["id"]
     _validate_v1(client, container, taxonomy_id)
-    assert client.post(f"/taxonomies/{taxonomy_id}/drafts", json={}).status_code == 201
+    opened = client.post(f"/taxonomies/{taxonomy_id}/drafts", json={"copy_from_version": 1})
+    assert opened.status_code == 201
     response = client.get(f"/taxonomies/{taxonomy_id}/versions")
     assert response.status_code == 200
     items = response.json()["items"]
