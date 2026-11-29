@@ -83,7 +83,7 @@ nothing changed; a membership failure is 503/502 as for signing). Reads are not 
 | `PATCH /taxonomies/{id}` | change metadata; team and countries frozen while a version is in validation |
 | `POST /taxonomies/{id}/versions/{version}/submit` | open the validation; the author auto-signs when covering |
 | `POST /taxonomies/{id}/versions/{version}/signatures` | the caller signs the open stage |
-| `GET /taxonomies/{id}/versions/{version}/validation` | stage, snapshots, signatures, status |
+| `GET /taxonomies/{id}/versions/{version}/validation` | stage, snapshots, signatures (`signer_oid`, `signer_display_name`, `signed_at`), status |
 | `POST /taxonomies/{id}/active` | `{"version": n}` promote/roll back; `null` clears |
 | `POST /taxonomies/{id}/versions/{version}/deprecate` | deprecate a validated, non-active version |
 
@@ -108,6 +108,12 @@ checked against the stage's snapshot). The `catalog` provider asks
 `GET {catalog}/service/teams/{team}/coverage?oid=..&country=..` on every check (no cache); the
 `dev` provider lets `admin` and `editor` cover every team. A team unknown to the catalog is 409,
 a refused service key or broken answer 502, a catalog timeout or 5xx 503: never a silent 403.
+
+Each signature keeps the signer's display name from their validated token when signing (the
+`name` claim, else `preferred_username`, else null), for display only: the oid stays the
+identity. The author's automatic signature at submit takes the name only when the author
+submits; submitted by someone else, the author's name is unknown and stays null. Signatures
+recorded before migration 0005 have a null name.
 
 ## Deployment (Cloud Run + Cloud SQL)
 

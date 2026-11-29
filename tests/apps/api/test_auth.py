@@ -14,6 +14,19 @@ def test_a_valid_entra_token_authenticates_as_its_oid(anonymous: TestClient) -> 
     assert response.json() == {"id": OID, "display_name": "Test User"}
 
 
+def test_the_display_name_is_the_name_then_preferred_username_else_null(
+    anonymous: TestClient,
+) -> None:
+    for claims, expected in (
+        ({"name": "Ada", "preferred_username": "ada@example.org"}, "Ada"),
+        ({"name": None, "preferred_username": "ada@example.org"}, "ada@example.org"),
+        ({"name": None, "email": "ada@example.org"}, None),
+        ({"name": None}, None),
+    ):
+        headers = {"Authorization": f"Bearer {sign(valid_claims(**claims))}"}
+        assert anonymous.get("/me", headers=headers).json()["display_name"] == expected, claims
+
+
 def test_a_missing_token_is_401(anonymous: TestClient) -> None:
     response = anonymous.get("/me")
     assert response.status_code == 401

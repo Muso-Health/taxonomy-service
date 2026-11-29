@@ -12,7 +12,8 @@ class TokenVerifier(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Actor:
-    """The caller. `id` is the Entra object id (oid), the caller's identity everywhere."""
+    """The caller. `id` is the Entra object id (oid), the caller's identity everywhere.
+    `display_name`: the token's `name`, else its `preferred_username`, else None."""
 
     id: str
     display_name: str | None
@@ -30,7 +31,7 @@ def actor_from_claims(claims: Mapping[str, Any]) -> Actor | None:
     oid = claims.get("oid")
     if not isinstance(oid, str) or not oid.strip():
         return None
-    return Actor(id=oid, display_name=_first_text(claims, "name", "preferred_username", "email"))
+    return Actor(id=oid, display_name=_first_text(claims, "name", "preferred_username"))
 
 
 class ServiceKey:

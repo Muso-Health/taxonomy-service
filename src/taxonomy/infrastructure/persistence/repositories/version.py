@@ -188,7 +188,12 @@ class SqlTaxonomyVersionRepository:
             await self._conn.execute(
                 insert(vsig),
                 [
-                    {"stage_id": stage.id, "signer_oid": s.signer_oid, "signed_at": s.signed_at}
+                    {
+                        "stage_id": stage.id,
+                        "signer_oid": s.signer_oid,
+                        "signed_at": s.signed_at,
+                        "signer_display_name": s.signer_display_name,
+                    }
                     for s in new
                 ],
             )
@@ -215,7 +220,9 @@ class SqlTaxonomyVersionRepository:
             countries=frozenset(stage.countries),
             required_signatures=stage.required_signatures,
             opened_at=stage.opened_at,
-            signatures=tuple(Signature(s.signer_oid, s.signed_at) for s in signatures),
+            signatures=tuple(
+                Signature(s.signer_oid, s.signed_at, s.signer_display_name) for s in signatures
+            ),
         )
 
     async def _load(self, *conditions: Any) -> TaxonomyVersion | None:

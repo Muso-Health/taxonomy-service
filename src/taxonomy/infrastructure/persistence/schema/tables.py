@@ -166,4 +166,6 @@ validation_signature = Table(
     # One signature per user and stage.
     Column("signer_oid", Text, primary_key=True),
     Column("signed_at", DateTime(timezone=True), nullable=False),
+    # For display only; null when unknown (and for signatures recorded before 0005).
+    Column("signer_display_name", Text, nullable=True),
 )

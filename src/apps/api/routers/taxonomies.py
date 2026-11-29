@@ -287,7 +287,12 @@ async def submit_version(
     """Opens the validation; the draft's author signs at once when covering the team."""
     view = await container.call(
         build_submit_version,
-        SubmitVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
+        SubmitVersion(
+            actor=actor.id,
+            taxonomy_id=taxonomy_id,
+            version=version,
+            actor_display_name=actor.display_name,
+        ),
     )
     return ValidationOut.of(view)
 
@@ -304,7 +309,12 @@ async def sign_version(
 ) -> ValidationOut:
     view = await container.call(
         build_sign_version,
-        SignVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
+        SignVersion(
+            actor=actor.id,
+            taxonomy_id=taxonomy_id,
+            version=version,
+            actor_display_name=actor.display_name,
+        ),
     )
     return ValidationOut.of(view)
 

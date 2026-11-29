@@ -264,6 +264,10 @@ class VersionContentOut(VersionOut):
 
 class SignatureOut(BaseModel):
     signer_oid: str
+    signer_display_name: str | None = Pydantic(
+        description="The signer's name from their token when signing (name, else "
+        "preferred_username); null when unknown"
+    )
     signed_at: datetime
 
 
@@ -300,7 +304,11 @@ class ValidationOut(BaseModel):
                 required_signatures=stage.required_signatures,
                 opened_at=stage.opened_at,
                 signatures=[
-                    SignatureOut(signer_oid=s.signer_oid, signed_at=s.signed_at)
+                    SignatureOut(
+                        signer_oid=s.signer_oid,
+                        signer_display_name=s.signer_display_name,
+                        signed_at=s.signed_at,
+                    )
                     for s in stage.signatures
                 ],
             ),

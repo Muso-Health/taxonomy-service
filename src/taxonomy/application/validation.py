@@ -29,9 +29,13 @@ def view_of(version: TaxonomyVersion) -> ValidationView:
 
 @dataclass(frozen=True, slots=True)
 class SubmitVersion:
+    """`actor_display_name`: the caller's name from their token; it names the author's
+    signature only when the caller is the author (otherwise the author's name is unknown)."""
+
     actor: str
     taxonomy_id: UUID
     version: int
+    actor_display_name: str | None = None
 
 
 class SubmitVersionHandler:
@@ -65,6 +69,9 @@ class SubmitVersionHandler:
                 taxonomy=taxonomy,
                 now=self._clock.now(),
                 author_covers=author_covers,
+                author_display_name=(
+                    command.actor_display_name if command.actor == version.author_oid else None
+                ),
             )
             await repos.versions.save(version)
         return view_of(version)
@@ -75,6 +82,7 @@ class SignVersion:
     actor: str
     taxonomy_id: UUID
     version: int
+    actor_display_name: str | None = None
 
 
 class SignVersionHandler:
@@ -97,7 +105,12 @@ class SignVersionHandler:
         async with self._persistence.writing() as repos:
             version = await existing_version(repos.versions, command.taxonomy_id, command.version)
             # A version has one stage for good: still in validation means the same snapshot.
-            version.sign(signer_oid=command.actor, now=self._clock.now(), covers=True)
+            version.sign(
+                signer_oid=command.actor,
+                now=self._clock.now(),
+                covers=True,
+                signer_display_name=command.actor_display_name,
+            )
             await repos.versions.save(version)
         return view_of(version)
 

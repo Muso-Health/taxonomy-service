@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from taxonomy.infrastructure.memory.membership import InMemoryMembership
 from tests.apps.api.conftest import TEAM, add_term, create
-from tests.support import OID, bearer
+from tests.support import OID, bearer, sign, valid_claims
 
 TEAM_ID = UUID(TEAM)
 ALICE, BOB, MALLORY = "alice-oid", "bob-oid", "mallory-oid"
@@ -35,6 +35,16 @@ def _validation(client: TestClient, tid: str, version: int = 1) -> dict[str, Any
 def _status(client: TestClient, tid: str, version: int = 1) -> str:
     status: str = client.get(f"/taxonomies/{tid}/versions/{version}").json()["status"]
     return status
+
+
+def _as(oid: str, **claims: Any) -> dict[str, str]:
+    """Headers for `oid` with these name claims (None drops one)."""
+    token = sign(valid_claims(oid=oid, exp=4_102_444_800, **claims))
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _signatures(body: dict[str, Any]) -> list[tuple[str, str | None]]:
+    return [(s["signer_oid"], s["signer_display_name"]) for s in body["stage"]["signatures"]]
 
 
 # Submitting
@@ -264,3 +274,59 @@ def test_changing_a_taxonomy_needs_cover_and_existence(
     assert _patch(client, str(uuid4()), {"name": "X"}).status_code == 404
     create(client, slug="taken")
     assert _patch(client, tid, {"slug": "taken"}).status_code == 409
+
+
+# Signer names: from the validated token, name first, then preferred_username, else null.
+
+
+def test_signatures_record_the_signer_display_name(
+    client: TestClient, membership: InMemoryMembership
+) -> None:
+    for oid in (ALICE, BOB):
+        membership.grant(oid, TEAM_ID)
+    tid = _new(client, required_signatures=3)
+    submitted = client.post(
+        f"/taxonomies/{tid}/versions/1/submit", headers=_as(OID, name="Olivia Author")
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert _signatures(submitted.json()) == [(OID, "Olivia Author")]
+
+    url = f"/taxonomies/{tid}/versions/1/signatures"
+    alice = _as(ALICE, name=None, preferred_username="alice@example.org")
+    assert client.post(url, headers=alice).status_code == 200
+    final = client.post(url, headers=_as(BOB, name=None))
+    assert final.status_code == 200, final.text
+    expected = [(OID, "Olivia Author"), (ALICE, "alice@example.org"), (BOB, None)]
+    assert _signatures(final.json()) == expected
+    assert _signatures(_validation(client, tid)) == expected
+
+
+def test_the_human_name_is_preferred_and_blank_claims_are_ignored(
+    client: TestClient, membership: InMemoryMembership
+) -> None:
+    for oid in (ALICE, BOB):
+        membership.grant(oid, TEAM_ID)
+    tid = _new(client, required_signatures=3)
+    _submit(client, tid)
+    url = f"/taxonomies/{tid}/versions/1/signatures"
+    both = _as(ALICE, name="Alice Doe", preferred_username="alice@example.org")
+    blank = _as(BOB, name="  ", preferred_username=" bob@example.org ")
+    assert client.post(url, headers=both).status_code == 200
+    assert client.post(url, headers=blank).status_code == 200
+    assert _signatures(_validation(client, tid))[1:] == [
+        (ALICE, "Alice Doe"),
+        (BOB, "bob@example.org"),
+    ]
+
+
+def test_the_author_signature_has_no_name_when_someone_else_submits(
+    client: TestClient, membership: InMemoryMembership
+) -> None:
+    """The author's token is not presented then: their name is unknown, not the submitter's."""
+    membership.grant(ALICE, TEAM_ID)
+    tid = _new(client, required_signatures=2)  # authored by OID
+    response = client.post(
+        f"/taxonomies/{tid}/versions/1/submit", headers=_as(ALICE, name="Alice Doe")
+    )
+    assert response.status_code == 200, response.text
+    assert _signatures(response.json()) == [(OID, None)]

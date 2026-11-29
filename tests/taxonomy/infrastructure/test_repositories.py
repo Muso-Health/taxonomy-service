@@ -230,14 +230,22 @@ async def test_a_validation_and_its_signatures_round_trip(persistence: Persisten
     async with persistence.writing() as repos:
         loaded = await repos.versions.get(taxonomy.id, 1)
         assert loaded is not None
-        loaded.submit(stage_id=uuid4(), taxonomy=taxonomy, now=NOW, author_covers=True)
+        loaded.submit(
+            stage_id=uuid4(),
+            taxonomy=taxonomy,
+            now=NOW,
+            author_covers=True,
+            author_display_name="The Author",
+        )
         await repos.versions.save(loaded)
     async with persistence.reading() as repos:
         submitted = await repos.versions.get(taxonomy.id, 1)
     assert submitted is not None and submitted.validation is not None
     assert submitted.status is VersionStatus.IN_VALIDATION
     assert submitted.validation.countries == frozenset({"ML", "CI"})
-    assert [s.signer_oid for s in submitted.validation.signatures] == ["author"]
+    assert [(s.signer_oid, s.signer_display_name) for s in submitted.validation.signatures] == [
+        ("author", "The Author")
+    ]
 
     async with persistence.writing() as repos:
         loaded = await repos.versions.get(taxonomy.id, 1)
@@ -250,7 +258,10 @@ async def test_a_validation_and_its_signatures_round_trip(persistence: Persisten
     assert validated.status is VersionStatus.VALIDATED
     assert validated.validated_at == NOW
     assert validated.validation == loaded.validation
-    assert [s.signer_oid for s in validated.validation.signatures] == ["author", "second"]
+    assert [(s.signer_oid, s.signer_display_name) for s in validated.validation.signatures] == [
+        ("author", "The Author"),
+        ("second", None),
+    ]
 
 
 async def test_a_taxonomy_change_is_saved(persistence: Persistence) -> None:

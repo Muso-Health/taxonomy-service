@@ -74,6 +74,23 @@ def test_the_author_auto_signs_when_covering() -> None:
     assert draft.status is VersionStatus.IN_VALIDATION
 
 
+def test_the_author_signature_keeps_the_author_name_given_at_submit() -> None:
+    taxonomy, draft = _draft(required=2)
+    stage = draft.submit(
+        stage_id=uuid4(),
+        taxonomy=taxonomy,
+        now=LATER,
+        author_covers=True,
+        author_display_name="  Ada Author ",
+    )
+    assert stage.signatures == (Signature(AUTHOR, LATER, "Ada Author"),)
+
+
+def test_a_signature_without_a_name_has_none() -> None:
+    assert Signature("someone", NOW).signer_display_name is None
+    assert Signature("someone", NOW, "   ").signer_display_name is None
+
+
 def test_the_author_does_not_sign_when_not_covering() -> None:
     taxonomy, draft = _draft(required=1)
     stage = draft.submit(stage_id=uuid4(), taxonomy=taxonomy, now=LATER, author_covers=False)
@@ -109,6 +126,12 @@ def _submitted(required: int) -> TaxonomyVersion:
     taxonomy, draft = _draft(required=required)
     draft.submit(stage_id=uuid4(), taxonomy=taxonomy, now=NOW, author_covers=False)
     return draft
+
+
+def test_a_signature_keeps_the_signer_name() -> None:
+    version = _submitted(required=2)
+    stage = version.sign(signer_oid="alice", now=LATER, covers=True, signer_display_name="Alice")
+    assert stage.signatures == (Signature("alice", LATER, "Alice"),)
 
 
 def test_a_covering_signature_counts() -> None:

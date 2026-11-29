@@ -321,11 +321,18 @@ class TaxonomyVersion:
     # Validation
 
     def submit(
-        self, *, stage_id: UUID, taxonomy: Taxonomy, now: datetime, author_covers: bool
+        self,
+        *,
+        stage_id: UUID,
+        taxonomy: Taxonomy,
+        now: datetime,
+        author_covers: bool,
+        author_display_name: str | None = None,
     ) -> ValidationStage:
         """Opens the content_owner stage with a snapshot of the taxonomy's team, countries and
         required signatures. `author_covers`: whether the author covers that team for those
-        countries; then the author signs at once (which may complete the stage)."""
+        countries; then the author signs at once (which may complete the stage), with
+        `author_display_name` (None when unknown)."""
         if self._status is not VersionStatus.DRAFT:
             raise VersionNotSubmittable(self.version, self._status.value)
         if taxonomy.id != self.taxonomy_id:
@@ -340,10 +347,17 @@ class TaxonomyVersion:
         )
         self._status = VersionStatus.IN_VALIDATION
         if author_covers and self.author_oid is not None:
-            self._add_signature(Signature(self.author_oid, now))
+            self._add_signature(Signature(self.author_oid, now, author_display_name))
         return self._validation
 
-    def sign(self, *, signer_oid: str, now: datetime, covers: bool) -> ValidationStage:
+    def sign(
+        self,
+        *,
+        signer_oid: str,
+        now: datetime,
+        covers: bool,
+        signer_display_name: str | None = None,
+    ) -> ValidationStage:
         """Rules, in order: the version is in validation; the signer covers the stage's team
         for its countries (`covers`, asked of the membership port); one signature per user."""
         stage = self.ensure_signable()
@@ -351,7 +365,7 @@ class TaxonomyVersion:
             raise SignerNotCovering(signer_oid)
         if stage.signed_by(signer_oid):
             raise AlreadySigned(signer_oid)
-        self._add_signature(Signature(signer_oid, now))
+        self._add_signature(Signature(signer_oid, now, signer_display_name))
         assert self._validation is not None
         return self._validation
 

@@ -84,3 +84,71 @@ def test_per_parent_term_codes_migrate_over_existing_terms(migrated_url: str) ->
     assert asyncio.run(codes(draft.id)) == ["A", "A1"]
     _upgrade(migrated_url)
     assert asyncio.run(codes(draft.id)) == ["A", "A1"]
+
+
+def test_signatures_written_before_display_names_read_with_none(migrated_url: str) -> None:
+    """0005 over a signature stored without a name, and back: the read does not fail."""
+    import asyncio
+    from uuid import uuid4
+
+    from taxonomy.domain.model.version import TaxonomyVersion
+    from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
+    from tests.taxonomy.domain.builders import NOW, a_taxonomy
+
+    taxonomy = a_taxonomy(slug=None, required_signatures=2)
+
+    async def write_old() -> None:
+        engine = create_async_engine(migrated_url)
+        try:
+            draft = TaxonomyVersion.first_draft(id=uuid4(), taxonomy_id=taxonomy.id, now=NOW)
+            async with PostgresPersistence(engine).writing() as repos:
+                await repos.taxonomies.add(taxonomy)
+                await repos.versions.add(draft)
+            async with engine.begin() as conn:
+                stage_id = uuid4()
+                await conn.execute(
+                    text(
+                        "INSERT INTO validation_stage (id, taxonomy_version_id, role, team_id, "
+                        "countries, required_signatures, opened_at) VALUES "
+                        "(:id, :v, 'content_owner', :team, '{}', 2, :now)"
+                    ),
+                    {
+                        "id": stage_id,
+                        "v": draft.id,
+                        "team": taxonomy.content_owner_team_id,
+                        "now": NOW,
+                    },
+                )
+                await conn.execute(
+                    text("UPDATE taxonomy_version SET status = 'in_validation' WHERE id = :v"),
+                    {"v": draft.id},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO validation_signature (stage_id, signer_oid, signed_at) "
+                        "VALUES (:s, 'old-signer', :now)"
+                    ),
+                    {"s": stage_id, "now": NOW},
+                )
+        finally:
+            await engine.dispose()
+
+    async def names() -> list[tuple[str, str | None]]:
+        engine = create_async_engine(migrated_url)
+        try:
+            async with PostgresPersistence(engine).reading() as repos:
+                version = await repos.versions.get(taxonomy.id, 1)
+            assert version is not None and version.validation is not None
+            return [(s.signer_oid, s.signer_display_name) for s in version.validation.signatures]
+        finally:
+            await engine.dispose()
+
+    _downgrade(migrated_url, "0004")
+    try:
+        asyncio.run(write_old())
+    finally:
+        _upgrade(migrated_url)
+    assert asyncio.run(names()) == [("old-signer", None)]
+    _downgrade(migrated_url, "0004")
+    _upgrade(migrated_url)
+    assert asyncio.run(names()) == [("old-signer", None)]

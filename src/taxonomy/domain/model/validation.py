@@ -11,11 +11,17 @@ ROLES = frozenset({CONTENT_OWNER})
 
 @dataclass(frozen=True, slots=True)
 class Signature:
+    """`signer_display_name`: the signer's name when signing, for display only (the oid is
+    the identity); None when unknown, as for signatures recorded before names were kept."""
+
     signer_oid: str
     signed_at: datetime
+    signer_display_name: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "signer_oid", required_text(self.signer_oid, "a signer"))
+        name = (self.signer_display_name or "").strip()
+        object.__setattr__(self, "signer_display_name", name or None)
 
 
 @dataclass(frozen=True, slots=True)
