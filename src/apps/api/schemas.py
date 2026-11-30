@@ -108,6 +108,10 @@ class VersionOut(BaseModel):
     created_at: datetime
     validated_at: datetime | None
     author_oid: str | None = Pydantic(description="Who opened the draft (Entra oid)")
+    author_display_name: str | None = Pydantic(
+        description="The author's name from their token when opening the draft (name, else "
+        "preferred_username); null when unknown"
+    )
     deprecated_at: datetime | None = Pydantic(
         description="Set when a validated version was deprecated: it cannot become active"
     )
@@ -123,6 +127,7 @@ class VersionOut(BaseModel):
             created_at=summary.created_at,
             validated_at=summary.validated_at,
             author_oid=summary.author_oid,
+            author_display_name=summary.author_display_name,
             deprecated_at=summary.deprecated_at,
         )
 

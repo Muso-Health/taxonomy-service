@@ -74,6 +74,9 @@ taxonomy_version = Table(
     # Who opened the draft (Entra oid); null only for versions stored before authorship.
     Column("author_oid", Text, nullable=True),
     Column("deprecated_at", DateTime(timezone=True), nullable=True),
+    # The author's name when opening the draft, for display; null when unknown (and for
+    # versions stored before 0006).
+    Column("author_display_name", Text, nullable=True),
     UniqueConstraint("taxonomy_id", "version"),
     # The target of the composite foreign keys keeping references inside one taxonomy.
     UniqueConstraint("taxonomy_id", "id"),

@@ -63,6 +63,7 @@ class VersionSummary:
     validated_at: datetime | None
     author_oid: str | None = None
     deprecated_at: datetime | None = None
+    author_display_name: str | None = None
 
 
 class TaxonomyVersion:
@@ -90,6 +91,7 @@ class TaxonomyVersion:
         "_terms",
         "_validated_at",
         "_validation",
+        "author_display_name",
         "author_oid",
         "created_at",
         "id",
@@ -112,6 +114,7 @@ class TaxonomyVersion:
         validation: ValidationStage | None = None,
         terms: Iterable[Term] = (),
         deprecated_at: datetime | None = None,
+        author_display_name: str | None = None,
     ) -> None:
         if version < 1:
             raise InvalidValue("version numbers start at 1")
@@ -129,6 +132,8 @@ class TaxonomyVersion:
         self.created_at = created_at
         self._validated_at = validated_at
         self.author_oid = required_text(author_oid, "an author") if author_oid is not None else None
+        # The author's name when opening the draft, for display (their signature at submit).
+        self.author_display_name = (author_display_name or "").strip() or None
         self._validation = validation
         self._terms: dict[UUID, Term] = {}
         for term in terms:
@@ -148,9 +153,16 @@ class TaxonomyVersion:
         now: datetime,
         label: str | None = None,
         author_oid: str | None = None,
+        author_display_name: str | None = None,
     ) -> "TaxonomyVersion":
         return cls.next_draft(
-            id=id, taxonomy_id=taxonomy_id, existing=(), now=now, label=label, author_oid=author_oid
+            id=id,
+            taxonomy_id=taxonomy_id,
+            existing=(),
+            now=now,
+            label=label,
+            author_oid=author_oid,
+            author_display_name=author_display_name,
         )
 
     @classmethod
@@ -164,10 +176,12 @@ class TaxonomyVersion:
         label: str | None = None,
         copy_of: "TaxonomyVersion | None" = None,
         author_oid: str | None = None,
+        author_display_name: str | None = None,
     ) -> "TaxonomyVersion":
         """The next draft: numbered after the highest existing version, refused while one is
         open. `copy_of` (a version of the same taxonomy) gives it a copy of that tree. The
-        author is who opened it (auto-signs on submission when covering)."""
+        author is who opened it (auto-signs on submission when covering, under
+        `author_display_name`, their name when opening it)."""
         cls.ensure_none_open(existing)
         if copy_of is not None and copy_of.taxonomy_id != taxonomy_id:
             raise InvalidValue("a draft copies a version of its own taxonomy")
@@ -183,6 +197,7 @@ class TaxonomyVersion:
             validated_at=None,
             author_oid=author_oid,
             terms=terms,
+            author_display_name=author_display_name,
         )
 
     @staticmethod
@@ -304,6 +319,7 @@ class TaxonomyVersion:
             validated_at=self.validated_at,
             author_oid=self.author_oid,
             deprecated_at=self.deprecated_at,
+            author_display_name=self.author_display_name,
         )
 
     # Lifecycle after validation
@@ -327,12 +343,11 @@ class TaxonomyVersion:
         taxonomy: Taxonomy,
         now: datetime,
         author_covers: bool,
-        author_display_name: str | None = None,
     ) -> ValidationStage:
         """Opens the content_owner stage with a snapshot of the taxonomy's team, countries and
         required signatures. `author_covers`: whether the author covers that team for those
-        countries; then the author signs at once (which may complete the stage), with
-        `author_display_name` (None when unknown)."""
+        countries; then the author signs at once (which may complete the stage), under the
+        name recorded when the draft was opened (None when unknown), whoever submits."""
         if self._status is not VersionStatus.DRAFT:
             raise VersionNotSubmittable(self.version, self._status.value)
         if taxonomy.id != self.taxonomy_id:
@@ -347,7 +362,7 @@ class TaxonomyVersion:
         )
         self._status = VersionStatus.IN_VALIDATION
         if author_covers and self.author_oid is not None:
-            self._add_signature(Signature(self.author_oid, now, author_display_name))
+            self._add_signature(Signature(self.author_oid, now, self.author_display_name))
         return self._validation
 
     def sign(

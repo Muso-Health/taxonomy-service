@@ -111,9 +111,11 @@ a refused service key or broken answer 502, a catalog timeout or 5xx 503: never 
 
 Each signature keeps the signer's display name from their validated token when signing (the
 `name` claim, else `preferred_username`, else null), for display only: the oid stays the
-identity. The author's automatic signature at submit takes the name only when the author
-submits; submitted by someone else, the author's name is unknown and stays null. Signatures
-recorded before migration 0005 have a null name.
+identity. The author's name is captured by the same rule when the draft is opened (`POST
+/taxonomies` for version 1, `POST /taxonomies/{id}/drafts` after), kept on the version
+(`author_display_name`), and given to the author's automatic signature at submit, whoever
+submits. Signatures recorded before migration 0005, and versions stored before 0006, have a
+null name.
 
 ## Deployment (Cloud Run + Cloud SQL)
 

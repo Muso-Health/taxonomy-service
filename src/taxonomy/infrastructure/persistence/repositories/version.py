@@ -65,6 +65,7 @@ def _summary(row: Row[Any]) -> VersionSummary:
         validated_at=row.validated_at,
         author_oid=row.author_oid,
         deprecated_at=row.deprecated_at,
+        author_display_name=row.author_display_name,
     )
 
 
@@ -85,6 +86,7 @@ class SqlTaxonomyVersionRepository:
                     created_at=version.created_at,
                     validated_at=version.validated_at,
                     author_oid=version.author_oid,
+                    author_display_name=version.author_display_name,
                     deprecated_at=version.deprecated_at,
                 )
             )
@@ -245,4 +247,5 @@ class SqlTaxonomyVersionRepository:
             validation=await self._validation_of(row.id),
             terms=[_term(t) for t in terms],
             deprecated_at=row.deprecated_at,
+            author_display_name=row.author_display_name,
         )

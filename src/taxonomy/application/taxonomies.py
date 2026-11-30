@@ -18,6 +18,8 @@ from taxonomy.domain.repositories import TaxonomyRepository, TaxonomyVersionRepo
 
 @dataclass(frozen=True, slots=True)
 class CreateTaxonomy:
+    """`actor_display_name`: the caller's name from their token, kept as the draft author's."""
+
     actor: str
     slug: str | None
     name: str
@@ -25,6 +27,7 @@ class CreateTaxonomy:
     countries: frozenset[str]
     content_owner_team_id: UUID
     required_signatures: int = 1
+    actor_display_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +60,11 @@ class CreateTaxonomyHandler:
             now=now,
         )
         draft = TaxonomyVersion.first_draft(
-            id=uuid4(), taxonomy_id=taxonomy.id, now=now, author_oid=command.actor
+            id=uuid4(),
+            taxonomy_id=taxonomy.id,
+            now=now,
+            author_oid=command.actor,
+            author_display_name=command.actor_display_name,
         )
         await ensure_content_owner(self._membership, command.actor, Owner.of(taxonomy))
         async with self._persistence.writing() as repos:
@@ -74,6 +81,7 @@ class OpenDraft:
     taxonomy_id: UUID
     copy_from_version: int | None = None
     label: str | None = None
+    actor_display_name: str | None = None
 
 
 class OpenDraftHandler:
@@ -102,6 +110,7 @@ class OpenDraftHandler:
             label=command.label,
             copy_of=source,
             author_oid=command.actor,
+            author_display_name=command.actor_display_name,
         )
         await self._versions.add(draft)
         return content_of(draft)

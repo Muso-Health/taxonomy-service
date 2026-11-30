@@ -124,6 +124,7 @@ async def create_taxonomy(
             countries=frozenset(body.countries),
             content_owner_team_id=body.content_owner_team_id,
             required_signatures=body.required_signatures,
+            actor_display_name=actor.display_name,
         ),
     )
     return CreatedTaxonomyOut.of(created)
@@ -150,6 +151,7 @@ async def open_draft(
             taxonomy_id=taxonomy_id,
             copy_from_version=body.copy_from_version,
             label=body.label,
+            actor_display_name=actor.display_name,
         ),
     )
     return VersionContentOut.of_content(draft)
@@ -287,12 +289,7 @@ async def submit_version(
     """Opens the validation; the draft's author signs at once when covering the team."""
     view = await container.call(
         build_submit_version,
-        SubmitVersion(
-            actor=actor.id,
-            taxonomy_id=taxonomy_id,
-            version=version,
-            actor_display_name=actor.display_name,
-        ),
+        SubmitVersion(actor=actor.id, taxonomy_id=taxonomy_id, version=version),
     )
     return ValidationOut.of(view)
 

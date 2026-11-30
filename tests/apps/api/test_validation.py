@@ -279,15 +279,21 @@ def test_changing_a_taxonomy_needs_cover_and_existence(
 # Signer names: from the validated token, name first, then preferred_username, else null.
 
 
+def _created_by(client: TestClient, headers: dict[str, str], **overrides: Any) -> str:
+    body = {"name": "T", "countries": ["ML", "CI"], "content_owner_team_id": TEAM, **overrides}
+    response = client.post("/taxonomies", json=body, headers=headers)
+    assert response.status_code == 201, response.text
+    taxonomy_id: str = response.json()["taxonomy"]["id"]
+    return taxonomy_id
+
+
 def test_signatures_record_the_signer_display_name(
     client: TestClient, membership: InMemoryMembership
 ) -> None:
     for oid in (ALICE, BOB):
         membership.grant(oid, TEAM_ID)
-    tid = _new(client, required_signatures=3)
-    submitted = client.post(
-        f"/taxonomies/{tid}/versions/1/submit", headers=_as(OID, name="Olivia Author")
-    )
+    tid = _created_by(client, _as(OID, name="Olivia Author"), required_signatures=3)
+    submitted = _submit(client, tid)
     assert submitted.status_code == 200, submitted.text
     assert _signatures(submitted.json()) == [(OID, "Olivia Author")]
 
@@ -319,14 +325,53 @@ def test_the_human_name_is_preferred_and_blank_claims_are_ignored(
     ]
 
 
-def test_the_author_signature_has_no_name_when_someone_else_submits(
+def test_the_author_signature_carries_the_author_name_whoever_submits(
     client: TestClient, membership: InMemoryMembership
 ) -> None:
-    """The author's token is not presented then: their name is unknown, not the submitter's."""
+    """The name is recorded when the draft is opened, not read from the submitter's token."""
     membership.grant(ALICE, TEAM_ID)
-    tid = _new(client, required_signatures=2)  # authored by OID
+    tid = _created_by(
+        client, _as(OID, name=None, preferred_username="olivia@example.org"), required_signatures=2
+    )
+    draft = client.get(f"/taxonomies/{tid}/versions/1").json()
+    assert (draft["author_oid"], draft["author_display_name"]) == (OID, "olivia@example.org")
     response = client.post(
         f"/taxonomies/{tid}/versions/1/submit", headers=_as(ALICE, name="Alice Doe")
     )
     assert response.status_code == 200, response.text
+    assert _signatures(response.json()) == [(OID, "olivia@example.org")]
+
+
+def test_the_author_signature_ignores_the_authors_token_at_submit(
+    client: TestClient,
+) -> None:
+    tid = _created_by(client, _as(OID, name="Olivia Author"), required_signatures=2)
+    response = client.post(f"/taxonomies/{tid}/versions/1/submit", headers=_as(OID, name="Other"))
+    assert _signatures(response.json()) == [(OID, "Olivia Author")]
+
+
+def test_an_opened_draft_records_its_author_name_for_the_signature(
+    client: TestClient, membership: InMemoryMembership
+) -> None:
+    membership.grant(ALICE, TEAM_ID)
+    tid = _new(client)  # version 1, required 1: validated by the author at submit
+    _submit(client, tid)
+    opened = client.post(
+        f"/taxonomies/{tid}/drafts",
+        json={"copy_from_version": 1},
+        headers=_as(ALICE, name="Alice Doe"),
+    )
+    assert opened.status_code == 201, opened.text
+    assert (opened.json()["author_oid"], opened.json()["author_display_name"]) == (
+        ALICE,
+        "Alice Doe",
+    )
+    response = client.post(f"/taxonomies/{tid}/versions/2/submit", headers=_as(OID, name="Oli"))
+    assert response.status_code == 200, response.text
+    assert _signatures(response.json()) == [(ALICE, "Alice Doe")]
+
+
+def test_an_author_without_a_name_signs_with_none(client: TestClient) -> None:
+    tid = _created_by(client, _as(OID, name=None), required_signatures=2)
+    response = client.post(f"/taxonomies/{tid}/versions/1/submit", headers=_as(OID, name="Late"))
     assert _signatures(response.json()) == [(OID, None)]

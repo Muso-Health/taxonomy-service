@@ -29,18 +29,15 @@ def view_of(version: TaxonomyVersion) -> ValidationView:
 
 @dataclass(frozen=True, slots=True)
 class SubmitVersion:
-    """`actor_display_name`: the caller's name from their token; it names the author's
-    signature only when the caller is the author (otherwise the author's name is unknown)."""
-
     actor: str
     taxonomy_id: UUID
     version: int
-    actor_display_name: str | None = None
 
 
 class SubmitVersionHandler:
     """The caller must cover the content owner team for the taxonomy's countries. The draft's
-    author signs at once when the membership port says they cover it. Both are asked from a
+    author signs at once when the membership port says they cover it, under the name recorded
+    when the draft was opened (not the submitter's). Both are asked from a
     read, before the write; the write re-checks the owner and (in the domain) the draft."""
 
     def __init__(self, persistence: Persistence, membership: Membership, clock: Clock) -> None:
@@ -69,9 +66,6 @@ class SubmitVersionHandler:
                 taxonomy=taxonomy,
                 now=self._clock.now(),
                 author_covers=author_covers,
-                author_display_name=(
-                    command.actor_display_name if command.actor == version.author_oid else None
-                ),
             )
             await repos.versions.save(version)
         return view_of(version)

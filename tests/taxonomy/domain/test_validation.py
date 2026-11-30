@@ -74,16 +74,33 @@ def test_the_author_auto_signs_when_covering() -> None:
     assert draft.status is VersionStatus.IN_VALIDATION
 
 
-def test_the_author_signature_keeps_the_author_name_given_at_submit() -> None:
-    taxonomy, draft = _draft(required=2)
-    stage = draft.submit(
-        stage_id=uuid4(),
-        taxonomy=taxonomy,
-        now=LATER,
-        author_covers=True,
+def test_the_author_signature_takes_the_name_recorded_when_the_draft_opened() -> None:
+    taxonomy = a_taxonomy(required_signatures=2)
+    draft = TaxonomyVersion.first_draft(
+        id=uuid4(),
+        taxonomy_id=taxonomy.id,
+        now=NOW,
+        author_oid=AUTHOR,
         author_display_name="  Ada Author ",
     )
+    assert draft.author_display_name == "Ada Author"
+    assert draft.summary().author_display_name == "Ada Author"
+    stage = draft.submit(stage_id=uuid4(), taxonomy=taxonomy, now=LATER, author_covers=True)
     assert stage.signatures == (Signature(AUTHOR, LATER, "Ada Author"),)
+
+
+def test_a_draft_without_an_author_name_has_none() -> None:
+    _, draft = _draft()
+    assert draft.author_display_name is None
+    following = TaxonomyVersion.next_draft(
+        id=uuid4(),
+        taxonomy_id=uuid4(),
+        existing=[],
+        now=NOW,
+        author_oid="o",
+        author_display_name=" ",
+    )
+    assert following.author_display_name is None
 
 
 def test_a_signature_without_a_name_has_none() -> None:

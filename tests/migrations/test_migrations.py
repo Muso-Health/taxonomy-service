@@ -1,3 +1,7 @@
+import asyncio
+from typing import Any
+from uuid import UUID, uuid4
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -86,24 +90,56 @@ def test_per_parent_term_codes_migrate_over_existing_terms(migrated_url: str) ->
     assert asyncio.run(codes(draft.id)) == ["A", "A1"]
 
 
+async def _old_version(url: str, taxonomy: Any, *, status: str = "draft") -> UUID:
+    """A version row written as before 0006 (no author name), its taxonomy through the repo."""
+    from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
+    from tests.taxonomy.domain.builders import NOW
+
+    engine = create_async_engine(url)
+    try:
+        async with PostgresPersistence(engine).writing() as repos:
+            await repos.taxonomies.add(taxonomy)
+        version_id = uuid4()
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO taxonomy_version (id, taxonomy_id, version, status, created_at, "
+                    "author_oid) VALUES (:id, :t, 1, :status, :now, 'old-author')"
+                ),
+                {"id": version_id, "t": taxonomy.id, "status": status, "now": NOW},
+            )
+        return version_id
+    finally:
+        await engine.dispose()
+
+
+async def _loaded(url: str, taxonomy_id: UUID) -> Any:
+    from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
+
+    engine = create_async_engine(url)
+    try:
+        async with PostgresPersistence(engine).reading() as repos:
+            version = await repos.versions.get(taxonomy_id, 1)
+        assert version is not None
+        return version
+    finally:
+        await engine.dispose()
+
+
+def _signers(version: Any) -> list[tuple[str, str | None]]:
+    return [(s.signer_oid, s.signer_display_name) for s in version.validation.signatures]
+
+
 def test_signatures_written_before_display_names_read_with_none(migrated_url: str) -> None:
     """0005 over a signature stored without a name, and back: the read does not fail."""
-    import asyncio
-    from uuid import uuid4
-
-    from taxonomy.domain.model.version import TaxonomyVersion
-    from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
     from tests.taxonomy.domain.builders import NOW, a_taxonomy
 
     taxonomy = a_taxonomy(slug=None, required_signatures=2)
 
     async def write_old() -> None:
+        version_id = await _old_version(migrated_url, taxonomy, status="in_validation")
         engine = create_async_engine(migrated_url)
         try:
-            draft = TaxonomyVersion.first_draft(id=uuid4(), taxonomy_id=taxonomy.id, now=NOW)
-            async with PostgresPersistence(engine).writing() as repos:
-                await repos.taxonomies.add(taxonomy)
-                await repos.versions.add(draft)
             async with engine.begin() as conn:
                 stage_id = uuid4()
                 await conn.execute(
@@ -114,14 +150,10 @@ def test_signatures_written_before_display_names_read_with_none(migrated_url: st
                     ),
                     {
                         "id": stage_id,
-                        "v": draft.id,
+                        "v": version_id,
                         "team": taxonomy.content_owner_team_id,
                         "now": NOW,
                     },
-                )
-                await conn.execute(
-                    text("UPDATE taxonomy_version SET status = 'in_validation' WHERE id = :v"),
-                    {"v": draft.id},
                 )
                 await conn.execute(
                     text(
@@ -133,22 +165,78 @@ def test_signatures_written_before_display_names_read_with_none(migrated_url: st
         finally:
             await engine.dispose()
 
-    async def names() -> list[tuple[str, str | None]]:
-        engine = create_async_engine(migrated_url)
-        try:
-            async with PostgresPersistence(engine).reading() as repos:
-                version = await repos.versions.get(taxonomy.id, 1)
-            assert version is not None and version.validation is not None
-            return [(s.signer_oid, s.signer_display_name) for s in version.validation.signatures]
-        finally:
-            await engine.dispose()
-
     _downgrade(migrated_url, "0004")
     try:
         asyncio.run(write_old())
     finally:
         _upgrade(migrated_url)
-    assert asyncio.run(names()) == [("old-signer", None)]
+    assert _signers(asyncio.run(_loaded(migrated_url, taxonomy.id))) == [("old-signer", None)]
     _downgrade(migrated_url, "0004")
     _upgrade(migrated_url)
-    assert asyncio.run(names()) == [("old-signer", None)]
+    assert _signers(asyncio.run(_loaded(migrated_url, taxonomy.id))) == [("old-signer", None)]
+
+
+def test_versions_written_before_author_names_read_and_sign_with_none(
+    migrated_url: str,
+) -> None:
+    """0006 over a draft stored without its author's name: it reads as None and its author's
+    automatic signature has no name; down and up again keeps the signature."""
+    from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
+    from tests.taxonomy.domain.builders import NOW, a_taxonomy
+
+    taxonomy = a_taxonomy(slug=None, required_signatures=2)
+
+    async def submit() -> None:
+        engine = create_async_engine(migrated_url)
+        try:
+            async with PostgresPersistence(engine).writing() as repos:
+                draft = await repos.versions.get(taxonomy.id, 1)
+                assert draft is not None and draft.author_display_name is None
+                draft.submit(stage_id=uuid4(), taxonomy=taxonomy, now=NOW, author_covers=True)
+                await repos.versions.save(draft)
+        finally:
+            await engine.dispose()
+
+    _downgrade(migrated_url, "0005")
+    try:
+        asyncio.run(_old_version(migrated_url, taxonomy))
+    finally:
+        _upgrade(migrated_url)
+    assert asyncio.run(_loaded(migrated_url, taxonomy.id)).author_display_name is None
+    asyncio.run(submit())
+    assert _signers(asyncio.run(_loaded(migrated_url, taxonomy.id))) == [("old-author", None)]
+    _downgrade(migrated_url, "0005")
+    _upgrade(migrated_url)
+    loaded = asyncio.run(_loaded(migrated_url, taxonomy.id))
+    assert (loaded.author_display_name, _signers(loaded)) == (None, [("old-author", None)])
+
+
+def test_author_names_are_dropped_by_the_downgrade_only(migrated_url: str) -> None:
+    from taxonomy.domain.model.version import TaxonomyVersion
+    from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
+    from tests.taxonomy.domain.builders import NOW, a_taxonomy
+
+    taxonomy = a_taxonomy(slug=None)
+
+    async def write() -> None:
+        engine = create_async_engine(migrated_url)
+        try:
+            draft = TaxonomyVersion.first_draft(
+                id=uuid4(),
+                taxonomy_id=taxonomy.id,
+                now=NOW,
+                author_oid="a",
+                author_display_name="A",
+            )
+            async with PostgresPersistence(engine).writing() as repos:
+                await repos.taxonomies.add(taxonomy)
+                await repos.versions.add(draft)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(write())
+    assert asyncio.run(_loaded(migrated_url, taxonomy.id)).author_display_name == "A"
+    _downgrade(migrated_url, "0005")
+    _upgrade(migrated_url)
+    loaded = asyncio.run(_loaded(migrated_url, taxonomy.id))
+    assert (loaded.author_oid, loaded.author_display_name) == ("a", None)

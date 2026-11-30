@@ -204,7 +204,11 @@ async def test_same_code_terms_can_swap_parents_in_one_save(persistence: Persist
 async def test_required_signatures_and_author_round_trip(persistence: Persistence) -> None:
     taxonomy = a_taxonomy(required_signatures=3)
     draft = TaxonomyVersion.first_draft(
-        id=uuid4(), taxonomy_id=taxonomy.id, now=NOW, author_oid="the-author"
+        id=uuid4(),
+        taxonomy_id=taxonomy.id,
+        now=NOW,
+        author_oid="the-author",
+        author_display_name="The Author",
     )
     async with persistence.writing() as repos:
         await repos.taxonomies.add(taxonomy)
@@ -215,13 +219,21 @@ async def test_required_signatures_and_author_round_trip(persistence: Persistenc
         summaries = await repos.versions.summaries(taxonomy.id)
     assert found is not None and found.required_signatures == 3
     assert version is not None and version.author_oid == "the-author"
-    assert summaries[0].author_oid == "the-author"
+    assert version.author_display_name == "The Author"
+    assert (summaries[0].author_oid, summaries[0].author_display_name) == (
+        "the-author",
+        "The Author",
+    )
 
 
 async def test_a_validation_and_its_signatures_round_trip(persistence: Persistence) -> None:
     taxonomy = a_taxonomy(countries=frozenset({"ML", "CI"}), required_signatures=2)
     draft = TaxonomyVersion.first_draft(
-        id=uuid4(), taxonomy_id=taxonomy.id, now=NOW, author_oid="author"
+        id=uuid4(),
+        taxonomy_id=taxonomy.id,
+        now=NOW,
+        author_oid="author",
+        author_display_name="The Author",
     )
     async with persistence.writing() as repos:
         await repos.taxonomies.add(taxonomy)
@@ -230,13 +242,7 @@ async def test_a_validation_and_its_signatures_round_trip(persistence: Persisten
     async with persistence.writing() as repos:
         loaded = await repos.versions.get(taxonomy.id, 1)
         assert loaded is not None
-        loaded.submit(
-            stage_id=uuid4(),
-            taxonomy=taxonomy,
-            now=NOW,
-            author_covers=True,
-            author_display_name="The Author",
-        )
+        loaded.submit(stage_id=uuid4(), taxonomy=taxonomy, now=NOW, author_covers=True)
         await repos.versions.save(loaded)
     async with persistence.reading() as repos:
         submitted = await repos.versions.get(taxonomy.id, 1)
