@@ -383,3 +383,80 @@ def test_smoke_reads_a_service_route_without_any_key(repo: Path, config: Path) -
     [service] = [c for c in calls if c[0] == "curl" and any("/service/" in a for a in c)]
     assert not any("api-key" in a.lower() for a in service)
     assert "https://tax.run.app/service/taxonomies/" in " ".join(service)
+
+
+# release.sh: build, deploy, smoke, in order, stopping at the first failure.
+
+STUB = """#!/usr/bin/env bash
+echo "$(basename "$0" .sh) $*" >> "${STEPS_LOG}"
+exit "${FAIL_CODE:-0}"
+"""
+
+
+def _release(
+    repo: Path, *args: str, fail: dict[str, int] | None = None
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """release.sh over stub steps that record their arguments; `fail`: step -> exit code."""
+    log = repo.parent / "steps.log"
+    log.write_text("")
+    for step in ("build", "deploy", "smoke", "provision", "seed"):
+        code = (fail or {}).get(step, 0)
+        script = repo / f"scripts/deploy/{step}.sh"
+        script.write_text(STUB.replace("${FAIL_CODE:-0}", str(code)))
+    done = subprocess.run(
+        ["bash", str(repo / "scripts/deploy/release.sh"), *args],
+        cwd=repo,
+        env={"PATH": os.environ["PATH"], "STEPS_LOG": str(log)},
+        capture_output=True,
+        text=True,
+    )
+    return done, log.read_text().splitlines()
+
+
+def test_release_runs_build_deploy_smoke_in_order(repo: Path) -> None:
+    done, steps = _release(repo, "test")
+    assert done.returncode == 0, done.stderr
+    assert steps == ["build test", "deploy test", "smoke test"]
+    banners = [line for line in done.stdout.splitlines() if "release" in line.lower()]
+    assert any("build.sh test" in line for line in banners), done.stdout
+    assert done.stdout.index("deploy.sh test") < done.stdout.index("smoke.sh test")
+
+
+@pytest.mark.parametrize(
+    ("failing", "ran"),
+    [
+        ("build", ["build test"]),
+        ("deploy", ["build test", "deploy test"]),
+        ("smoke", ["build test", "deploy test", "smoke test"]),
+    ],
+)
+def test_release_stops_at_the_first_failing_step(repo: Path, failing: str, ran: list[str]) -> None:
+    done, steps = _release(repo, "test", fail={failing: 3})
+    assert done.returncode == 3
+    assert steps == ran
+    assert f"{failing}.sh failed" in done.stderr
+    after = ["build", "deploy", "smoke"][len(ran) :]
+    if after:
+        assert all(f"{s}.sh" in done.stderr for s in after), done.stderr
+        assert "not run" in done.stderr
+
+
+def test_release_needs_exactly_one_environment(repo: Path) -> None:
+    for args in ((), ("test", "extra")):
+        done, steps = _release(repo, *args)
+        assert done.returncode != 0
+        assert "ERROR" in done.stderr
+        assert steps == []
+
+
+def test_release_keeps_provision_and_seed_out() -> None:
+    text = (DEPLOY / "release.sh").read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "provision" not in code and "seed" not in code
+
+
+def test_a_dry_run_release_runs_the_real_steps_and_calls_nothing(repo: Path, config: Path) -> None:
+    done, calls = run(repo, "release", "test", config=config)
+    assert done.returncode == 0, done.stderr
+    assert calls == []
+    assert done.stdout.count("DRY RUN") >= 3

@@ -214,6 +214,11 @@ refuses a dirty tree).
    `/service` read without the key 401; prints
    the endpoint, the catalog URL and the secrets referenced (names and versions only).
 
+   Steps 3 to 5 in one command: `scripts/deploy/release.sh test` runs `build.sh`,
+   `deploy.sh` and `smoke.sh` in that order and stops at the first failure, naming the step
+   that failed and the steps not run (its exit status is the failed step's). Provision and
+   seed stay out of it: they are one-off setup, not a release.
+
 6. `scripts/deploy/seed.sh test` — enters the **community-feedback-categories** taxonomy
    (`scripts/deploy/seed/community-feedback-categories.json`, copied into the image) through
    the job `taxonomy-service-test-seed`, run exactly like the migration job. Idempotent: if
