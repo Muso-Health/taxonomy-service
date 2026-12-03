@@ -127,3 +127,17 @@ class TeamNotInCatalog(Conflict):
 
     def __init__(self, team_id: object) -> None:
         super().__init__(f"team {team_id} not found in the data catalog")
+
+
+class InvalidPromptBody(InvalidValue):
+    pass
+
+
+class PromptKeyAlreadyUsed(Conflict):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"the key {key!r} is already used by another prompt")
+
+
+class PromptSignerNotCovering(SignerNotCovering):
+    def __init__(self, signer_oid: str) -> None:
+        Forbidden.__init__(self, f"{signer_oid} does not cover the stage's team: cannot sign")
