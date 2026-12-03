@@ -87,6 +87,24 @@ nothing changed; a membership failure is 503/502 as for signing). Reads are not 
 | `POST /taxonomies/{id}/active` | `{"version": n}` promote/roll back; `null` clears |
 | `POST /taxonomies/{id}/versions/{version}/deprecate` | deprecate a validated, non-active version |
 
+**Prompts.** A global prompt (no countries, no term tree), identified by its `key`, has versions
+under the same lifecycle as a taxonomy's. A version's `body` is a text template, kept exactly as
+sent: not blank and containing `{taxonomy}` (422 otherwise, checked when created, edited and
+submitted). Every write, and signing, needs the caller to cover the content owner team for every
+country (membership asked with no country). One signature validates: a covering author signs at
+submit. A validated version refuses edits, submission and signatures (409).
+
+| Route | |
+| --- | --- |
+| `GET /prompts/{key}` | metadata, `can_edit`, `active_version` and `versions` (every version with its body) |
+| `POST /prompts` | create, with its draft version 1; without `body`, it is written later |
+| `POST /prompts/{key}/drafts` | open the next draft, with the body of the active version or of `copy_from_version` |
+| `PATCH /prompts/{key}/versions/{version}` | `{"body": ...}`: edit a draft's body |
+| `POST /prompts/{key}/versions/{version}/submit` | open the validation; the author auto-signs when covering |
+| `POST /prompts/{key}/versions/{version}/signatures` | the caller signs the open stage |
+| `POST /prompts/{key}/active` | `{"version": n}` promote/roll back; `null` clears |
+| `POST /prompts/{key}/versions/{version}/deprecate` | deprecate a validated, non-active version |
+
 **Service reads (machine to machine).** Backend consumers (the semantic analyser, the
 feedback expert) read with the `X-Api-Key` read key (`TAXONOMY_SERVICE_READ_KEY`), never an
 Entra token; the key opens no other route, and a token opens no `/service` route. 401 without

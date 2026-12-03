@@ -68,3 +68,31 @@ class NoActiveVersionToCopy(NotFoundError):
         super().__init__(
             f"taxonomy {taxonomy_id} has no active version to copy: name copy_from_version"
         )
+
+
+class PromptNotFound(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"no prompt {key!r}")
+
+
+class PromptVersionNotFound(NotFoundError):
+    def __init__(self, key: str, version: int) -> None:
+        super().__init__(f"prompt {key!r} has no version {version}")
+
+
+class NoActivePromptVersionToCopy(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"prompt {key!r} has no active version to copy: name copy_from_version")
+
+
+class PromptNotAuthorized(NotAuthorized):
+    def __init__(self, oid: str) -> None:
+        ApplicationError.__init__(self, f"{oid} does not cover the prompt's content owner team")
+
+
+class PromptConcurrentChange(ConcurrentChange):
+    def __init__(self) -> None:
+        ApplicationError.__init__(
+            self,
+            "the prompt's content owner team changed while membership was checked: retry",
+        )

@@ -20,6 +20,23 @@ from taxonomy.application.authorization import AsContentOwner, TaxonomyDetailRea
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
 from taxonomy.application.ports.persistence import Persistence, Repositories
+from taxonomy.application.prompt_authorization import AsPromptOwner
+from taxonomy.application.prompt_governance import (
+    DeprecatePromptVersion,
+    DeprecatePromptVersionWrite,
+    SetActivePromptVersion,
+    SetActivePromptVersionWrite,
+    SignPromptVersionHandler,
+    SubmitPromptVersionHandler,
+)
+from taxonomy.application.prompts import (
+    CreatePromptHandler,
+    EditPromptBody,
+    OpenPromptDraft,
+    OpenPromptDraftWrite,
+    PromptDetailReader,
+    edit_prompt_body,
+)
 from taxonomy.application.queries import (
     GetActiveContentReader,
     GetVersionContentReader,
@@ -48,6 +65,8 @@ from taxonomy.application.validation import (
     SignVersionHandler,
     SubmitVersionHandler,
 )
+from taxonomy.domain.model.prompt import Prompt
+from taxonomy.domain.model.prompt_version import PromptVersionSummary
 from taxonomy.domain.model.version import Term
 from taxonomy.infrastructure.acl.catalog_membership import CatalogMembership
 from taxonomy.infrastructure.acl.dev_personas import DEV_PERSONAS, DevTokenVerifier
@@ -319,3 +338,46 @@ def build_get_active_content(repos: Repositories) -> GetActiveContentReader:
 
 def build_resolve_version(repos: Repositories) -> ResolveVersionReader:
     return ResolveVersionReader(repos.taxonomies, repos.versions)
+
+
+# Prompts: the writes on an existing prompt are for a caller covering its content owner team.
+
+
+def build_create_prompt(deps: Dependencies) -> CreatePromptHandler:
+    return CreatePromptHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_get_prompt(deps: Dependencies) -> PromptDetailReader:
+    return PromptDetailReader(deps.persistence, deps.membership)
+
+
+def build_open_prompt_draft(
+    deps: Dependencies,
+) -> AsPromptOwner[OpenPromptDraft, PromptVersionSummary]:
+    return AsPromptOwner(deps.persistence, deps.membership, OpenPromptDraftWrite(deps.clock))
+
+
+def build_edit_prompt_body(
+    deps: Dependencies,
+) -> AsPromptOwner[EditPromptBody, PromptVersionSummary]:
+    return AsPromptOwner(deps.persistence, deps.membership, edit_prompt_body)
+
+
+def build_submit_prompt_version(deps: Dependencies) -> SubmitPromptVersionHandler:
+    return SubmitPromptVersionHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_sign_prompt_version(deps: Dependencies) -> SignPromptVersionHandler:
+    return SignPromptVersionHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_set_active_prompt_version(
+    deps: Dependencies,
+) -> AsPromptOwner[SetActivePromptVersion, Prompt]:
+    return AsPromptOwner(deps.persistence, deps.membership, SetActivePromptVersionWrite(deps.clock))
+
+
+def build_deprecate_prompt_version(
+    deps: Dependencies,
+) -> AsPromptOwner[DeprecatePromptVersion, PromptVersionSummary]:
+    return AsPromptOwner(deps.persistence, deps.membership, DeprecatePromptVersionWrite(deps.clock))
