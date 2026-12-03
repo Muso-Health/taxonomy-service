@@ -108,15 +108,18 @@ submit. A validated version refuses edits, submission and signatures (409).
 **Service reads (machine to machine).** Backend consumers (the semantic analyser, the
 feedback expert) read with the `X-Api-Key` read key (`TAXONOMY_SERVICE_READ_KEY`), never an
 Entra token; the key opens no other route, and a token opens no `/service` route. 401 without
-the right key (before anything is looked up), 404 for an unknown taxonomy or version, or no
+the right key (before anything is looked up), 404 for an unknown taxonomy, prompt or version, or no
 active version.
 
 | Route | |
 | --- | --- |
 | `GET /service/taxonomies/{id}/active` | the active version |
 | `GET /service/taxonomies/{id}/versions/{version}` | a validated version by number (a draft or a version in validation is 404, like a missing one) |
+| `GET /service/prompts/{key}/active` | the prompt's active version |
+| `GET /service/prompts/{key}/versions/{version}` | a validated version by number, deprecated or not (any other is 404, like a missing one) |
 
-Both answer `{taxonomy_id, slug, name, countries, version, status, terms}`, `terms` the root
+The prompt reads answer `{key, version, status, body}`, `version` the number of the version
+served and `body` the template exactly as stored. The taxonomy reads answer `{taxonomy_id, slug, name, countries, version, status, terms}`, `terms` the root
 terms in order, each `{code, position, fields: [{key, lang, value}], children: [...]}`
 (`lang` null when the field has none; fields exactly as stored).
 

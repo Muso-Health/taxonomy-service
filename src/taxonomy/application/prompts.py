@@ -4,7 +4,11 @@ through AsPromptOwner, which gives them the locked prompt."""
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from taxonomy.application.errors import NoActivePromptVersionToCopy
+from taxonomy.application.errors import (
+    NoActivePromptVersion,
+    NoActivePromptVersionToCopy,
+    PromptVersionNotFound,
+)
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
 from taxonomy.application.ports.persistence import Persistence, Repositories
@@ -16,6 +20,7 @@ from taxonomy.application.prompt_authorization import (
 )
 from taxonomy.domain.model.prompt import Prompt
 from taxonomy.domain.model.prompt_version import PromptVersion, PromptVersionSummary
+from taxonomy.domain.repositories import PromptRepository, PromptVersionRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,3 +176,43 @@ class PromptDetailReader:
             versions = await repos.prompt_versions.summaries(prompt.id)
         can_edit = await covers_team(self._membership, request.actor, prompt.content_owner_team_id)
         return PromptDetail(prompt=prompt, versions=tuple(versions), can_edit=can_edit)
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvePrompt:
+    """`version`: a version number, or None for the active version."""
+
+    key: str
+    version: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPrompt:
+    prompt: Prompt
+    version: PromptVersionSummary
+
+
+class ResolvePromptReader:
+    """A prompt with one of its versions (by number, or the active one), for backend
+    consumers, who only ever consume validated content: a version not validated is not
+    found, exactly like a missing one. A deprecated version is still read by number."""
+
+    def __init__(self, prompts: PromptRepository, versions: PromptVersionRepository) -> None:
+        self._prompts = prompts
+        self._versions = versions
+
+    async def __call__(self, request: ResolvePrompt) -> ResolvedPrompt:
+        prompt = await existing_prompt(self._prompts, request.key)
+        if request.version is None:
+            version = (
+                await self._versions.get_by_id(prompt.active_version_id)
+                if prompt.active_version_id is not None
+                else None
+            )
+            if version is None:
+                raise NoActivePromptVersion(prompt.key)
+        else:
+            version = await existing_prompt_version(self._versions, prompt, request.version)
+            if not version.is_validated:
+                raise PromptVersionNotFound(prompt.key, request.version)
+        return ResolvedPrompt(prompt=prompt, version=version.summary())

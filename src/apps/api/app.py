@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from apps.api.errors import install_error_handlers
-from apps.api.routers import health, prompts, service, taxonomies
+from apps.api.routers import health, prompts, service, service_prompts, taxonomies
 from apps.api.version import API_VERSION
 from config.container import Container
 
@@ -40,4 +40,5 @@ def create_app(container: Container, *, cors_allowed_origins: Sequence[str] = ()
     app.include_router(taxonomies.router)
     app.include_router(prompts.router)
     app.include_router(service.router)
+    app.include_router(service_prompts.router)
     return app

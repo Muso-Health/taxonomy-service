@@ -7,7 +7,7 @@ from pydantic import Field as Pydantic
 
 from apps.api.schemas import SignatureOut
 from taxonomy.application.prompt_governance import PromptValidationView
-from taxonomy.application.prompts import CreatedPrompt, PromptDetail
+from taxonomy.application.prompts import CreatedPrompt, PromptDetail, ResolvedPrompt
 from taxonomy.domain.model.prompt import Prompt
 from taxonomy.domain.model.prompt_version import PromptVersionSummary
 from taxonomy.domain.model.version import VersionStatus
@@ -162,4 +162,22 @@ class PromptValidationOut(BaseModel):
                     for s in stage.signatures
                 ],
             ),
+        )
+
+
+class ServicePromptOut(BaseModel):
+    """A validated prompt version for backend consumers."""
+
+    key: str
+    version: int = Pydantic(description="The number of the version served, to check a pin")
+    status: VersionStatus
+    body: str = Pydantic(description="The template, exactly as stored")
+
+    @classmethod
+    def of(cls, resolved: ResolvedPrompt) -> Self:
+        return cls(
+            key=resolved.prompt.key,
+            version=resolved.version.version,
+            status=resolved.version.status,
+            body=resolved.version.body,
         )

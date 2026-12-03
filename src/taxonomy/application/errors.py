@@ -96,3 +96,8 @@ class PromptConcurrentChange(ConcurrentChange):
             self,
             "the prompt's content owner team changed while membership was checked: retry",
         )
+
+
+class NoActivePromptVersion(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"prompt {key!r} has no active version")

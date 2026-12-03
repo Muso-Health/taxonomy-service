@@ -35,6 +35,7 @@ from taxonomy.application.prompts import (
     OpenPromptDraft,
     OpenPromptDraftWrite,
     PromptDetailReader,
+    ResolvePromptReader,
     edit_prompt_body,
 )
 from taxonomy.application.queries import (
@@ -381,3 +382,7 @@ def build_deprecate_prompt_version(
     deps: Dependencies,
 ) -> AsPromptOwner[DeprecatePromptVersion, PromptVersionSummary]:
     return AsPromptOwner(deps.persistence, deps.membership, DeprecatePromptVersionWrite(deps.clock))
+
+
+def build_resolve_prompt(repos: Repositories) -> ResolvePromptReader:
+    return ResolvePromptReader(repos.prompts, repos.prompt_versions)
