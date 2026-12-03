@@ -14,9 +14,12 @@ from taxonomy.application.ports.persistence import Repositories
 from taxonomy.domain.errors import (
     DuplicateTermCode,
     DuplicateVersion,
+    PromptKeyAlreadyUsed,
     SlugAlreadyUsed,
     VersionAlreadyOpen,
 )
+from taxonomy.domain.model.prompt import Prompt
+from taxonomy.domain.model.prompt_version import PromptVersion, PromptVersionSummary
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.values import country_code
 from taxonomy.domain.model.version import TaxonomyVersion, VersionSummary
@@ -26,6 +29,8 @@ from taxonomy.domain.model.version import TaxonomyVersion, VersionSummary
 class _State:
     taxonomies: dict[UUID, Taxonomy] = field(default_factory=dict)
     versions: dict[UUID, TaxonomyVersion] = field(default_factory=dict)
+    prompts: dict[UUID, Prompt] = field(default_factory=dict)
+    prompt_versions: dict[UUID, PromptVersion] = field(default_factory=dict)
 
 
 class InMemoryTaxonomyRepository:
@@ -100,6 +105,59 @@ class InMemoryTaxonomyVersionRepository:
             raise DuplicateTermCode(next(c for p, c in keys if keys.count((p, c)) > 1))
 
 
+class InMemoryPromptRepository:
+    def __init__(self, state: _State) -> None:
+        self._state = state
+
+    async def add(self, prompt: Prompt) -> None:
+        if any(p.key == prompt.key for p in self._state.prompts.values()):
+            raise PromptKeyAlreadyUsed(prompt.key)
+        self._state.prompts[prompt.id] = copy.deepcopy(prompt)
+
+    async def get(self, key: str) -> Prompt | None:
+        for found in self._state.prompts.values():
+            if found.key == key:
+                return copy.deepcopy(found)
+        return None
+
+    async def save(self, prompt: Prompt) -> None:
+        self._state.prompts[prompt.id] = copy.deepcopy(prompt)
+
+
+class InMemoryPromptVersionRepository:
+    def __init__(self, state: _State) -> None:
+        self._state = state
+
+    async def add(self, version: PromptVersion) -> None:
+        for other in self._state.prompt_versions.values():
+            if other.prompt_id != version.prompt_id:
+                continue
+            if other.version == version.version:
+                raise DuplicateVersion(version.version)
+            if other.is_open and version.is_open:
+                raise VersionAlreadyOpen(other.version, other.status.value)
+        self._state.prompt_versions[version.id] = copy.deepcopy(version)
+
+    async def get(self, prompt_id: UUID, version: int) -> PromptVersion | None:
+        for found in self._state.prompt_versions.values():
+            if found.prompt_id == prompt_id and found.version == version:
+                return copy.deepcopy(found)
+        return None
+
+    async def get_by_id(self, version_id: UUID) -> PromptVersion | None:
+        found = self._state.prompt_versions.get(version_id)
+        return copy.deepcopy(found) if found is not None else None
+
+    async def summaries(self, prompt_id: UUID) -> list[PromptVersionSummary]:
+        found = [
+            v.summary() for v in self._state.prompt_versions.values() if v.prompt_id == prompt_id
+        ]
+        return sorted(found, key=lambda s: s.version)
+
+    async def save(self, version: PromptVersion) -> None:
+        self._state.prompt_versions[version.id] = copy.deepcopy(version)
+
+
 class InMemoryPersistence:
     def __init__(self) -> None:
         self._state = _State()
@@ -109,6 +167,8 @@ class InMemoryPersistence:
         return Repositories(
             taxonomies=InMemoryTaxonomyRepository(state),
             versions=InMemoryTaxonomyVersionRepository(state),
+            prompts=InMemoryPromptRepository(state),
+            prompt_versions=InMemoryPromptVersionRepository(state),
         )
 
     @asynccontextmanager
@@ -120,6 +180,8 @@ class InMemoryPersistence:
             except BaseException:
                 self._state.taxonomies = snapshot.taxonomies
                 self._state.versions = snapshot.versions
+                self._state.prompts = snapshot.prompts
+                self._state.prompt_versions = snapshot.prompt_versions
                 raise
 
     @asynccontextmanager

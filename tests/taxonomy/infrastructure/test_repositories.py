@@ -5,12 +5,19 @@ from uuid import uuid4
 import pytest
 
 from taxonomy.application.ports.persistence import Persistence
-from taxonomy.domain.errors import DuplicateVersion, SlugAlreadyUsed, VersionAlreadyOpen
+from taxonomy.domain.errors import (
+    DuplicateVersion,
+    PromptKeyAlreadyUsed,
+    SlugAlreadyUsed,
+    VersionAlreadyOpen,
+)
+from taxonomy.domain.model.prompt import Prompt
 from taxonomy.domain.model.values import Field
 from taxonomy.domain.model.version import TaxonomyVersion, Term, VersionStatus
 from taxonomy.infrastructure.memory.persistence import InMemoryPersistence
 from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
-from tests.taxonomy.domain.builders import NOW, a_taxonomy, a_version, label
+from tests.taxonomy.domain.builders import LATER, NOW, a_taxonomy, a_version, label
+from tests.taxonomy.domain.prompt_builders import BODY, a_prompt, a_prompt_version
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.integration)])
@@ -390,3 +397,143 @@ async def test_a_seeded_version_round_trips_without_a_stage(persistence: Persist
     )
     assert found.terms == seeded.terms
     assert active.active_version_id == seeded.id
+
+
+# Prompts
+
+
+async def _stored_prompt(persistence: Persistence, **overrides: int) -> Prompt:
+    prompt = a_prompt(**overrides)  # type: ignore[arg-type]
+    async with persistence.writing() as repos:
+        await repos.prompts.add(prompt)
+    return prompt
+
+
+async def test_a_prompt_round_trips_by_key(persistence: Persistence) -> None:
+    prompt = await _stored_prompt(persistence, required_signatures=2)
+    async with persistence.reading() as repos:
+        found = await repos.prompts.get("analyzer")
+        assert await repos.prompts.get("other") is None
+    assert found is not None
+    for field in Prompt.__slots__:
+        assert getattr(found, field) == getattr(prompt, field), field
+
+
+async def test_a_prompt_key_is_unique(persistence: Persistence) -> None:
+    await _stored_prompt(persistence)
+    with pytest.raises(PromptKeyAlreadyUsed):
+        await _stored_prompt(persistence)
+
+
+async def test_a_prompt_version_round_trips_with_its_exact_body(
+    persistence: Persistence,
+) -> None:
+    prompt = await _stored_prompt(persistence)
+    body = "  É {taxonomy}\r\n\t{x} \n"
+    draft = a_prompt_version(prompt.id, body=body)
+    async with persistence.writing() as repos:
+        await repos.prompt_versions.add(draft)
+    async with persistence.reading() as repos:
+        found = await repos.prompt_versions.get(prompt.id, 1)
+        by_id = await repos.prompt_versions.get_by_id(draft.id)
+        assert await repos.prompt_versions.get(prompt.id, 2) is None
+        assert await repos.prompt_versions.get_by_id(uuid4()) is None
+        assert await repos.prompt_versions.summaries(prompt.id) == [draft.summary()]
+    assert found is not None and by_id is not None
+    assert found.summary() == by_id.summary() == draft.summary()
+    assert found.body == body
+
+
+async def test_a_prompt_body_changes_only_when_saved(persistence: Persistence) -> None:
+    prompt = await _stored_prompt(persistence)
+    async with persistence.writing() as repos:
+        await repos.prompt_versions.add(a_prompt_version(prompt.id))
+    for saved in (False, True):
+        async with persistence.writing() as repos:
+            draft = await repos.prompt_versions.get(prompt.id, 1)
+            assert draft is not None
+            draft.edit_body("New {taxonomy}")
+            if saved:
+                await repos.prompt_versions.save(draft)
+        async with persistence.reading() as repos:
+            found = await repos.prompt_versions.get(prompt.id, 1)
+        assert found is not None and found.body == ("New {taxonomy}" if saved else BODY)
+
+
+async def test_a_prompt_validation_and_its_signatures_round_trip(
+    persistence: Persistence,
+) -> None:
+    prompt = await _stored_prompt(persistence, required_signatures=2)
+    draft = a_prompt_version(prompt.id)
+    async with persistence.writing() as repos:
+        await repos.prompt_versions.add(draft)
+    async with persistence.writing() as repos:
+        loaded = await repos.prompt_versions.get(prompt.id, 1)
+        assert loaded is not None
+        loaded.submit(stage_id=uuid4(), prompt=prompt, now=NOW, author_covers=True)
+        await repos.prompt_versions.save(loaded)
+    async with persistence.writing() as repos:
+        second = await repos.prompt_versions.get(prompt.id, 1)
+        assert second is not None and second.validation == loaded.validation
+        assert second.status is VersionStatus.IN_VALIDATION
+        second.sign(signer_oid="s", now=LATER, covers=True, signer_display_name="S")
+        await repos.prompt_versions.save(second)
+    async with persistence.reading() as repos:
+        final = await repos.prompt_versions.get(prompt.id, 1)
+    assert final is not None and final.validation == second.validation
+    assert (final.status, final.validated_at) == (VersionStatus.VALIDATED, LATER)
+    assert final.validation is not None and len(final.validation.signatures) == 2
+
+
+async def test_the_prompt_pointer_and_deprecation_are_saved(persistence: Persistence) -> None:
+    prompt = await _stored_prompt(persistence)
+    first = a_prompt_version(prompt.id, status=VersionStatus.VALIDATED)
+    second = a_prompt_version(prompt.id, version=2, status=VersionStatus.VALIDATED)
+    async with persistence.writing() as repos:
+        await repos.prompt_versions.add(second)
+        await repos.prompt_versions.add(first)
+        prompt.set_active(second, now=LATER)
+        await repos.prompts.save(prompt)
+        first.deprecate(now=LATER, active_version_id=second.id)
+        await repos.prompt_versions.save(first)
+    async with persistence.reading() as repos:
+        found = await repos.prompts.get("analyzer")
+        summaries = await repos.prompt_versions.summaries(prompt.id)
+    assert found is not None
+    assert (found.active_version_id, found.updated_at) == (second.id, LATER)
+    assert [(s.version, s.deprecated_at) for s in summaries] == [(1, LATER), (2, None)]
+
+
+@pytest.mark.parametrize("status", [VersionStatus.DRAFT, VersionStatus.IN_VALIDATION])
+async def test_the_store_refuses_a_second_open_prompt_version(
+    persistence: Persistence, status: VersionStatus
+) -> None:
+    prompt = await _stored_prompt(persistence)
+    async with persistence.writing() as repos:
+        await repos.prompt_versions.add(a_prompt_version(prompt.id, status=status))
+    with pytest.raises(VersionAlreadyOpen):
+        async with persistence.writing() as repos:
+            await repos.prompt_versions.add(a_prompt_version(prompt.id, version=2))
+
+
+async def test_the_store_refuses_a_duplicate_prompt_version_number(
+    persistence: Persistence,
+) -> None:
+    prompt = await _stored_prompt(persistence)
+    async with persistence.writing() as repos:
+        await repos.prompt_versions.add(a_prompt_version(prompt.id, status=VersionStatus.VALIDATED))
+    with pytest.raises(DuplicateVersion):
+        async with persistence.writing() as repos:
+            await repos.prompt_versions.add(a_prompt_version(prompt.id))
+
+
+async def test_a_failed_prompt_write_leaves_nothing_behind(persistence: Persistence) -> None:
+    prompt = a_prompt()
+    with pytest.raises(Boom):
+        async with persistence.writing() as repos:
+            await repos.prompts.add(prompt)
+            await repos.prompt_versions.add(a_prompt_version(prompt.id))
+            raise Boom
+    async with persistence.reading() as repos:
+        assert await repos.prompts.get("analyzer") is None
+        assert await repos.prompt_versions.summaries(prompt.id) == []

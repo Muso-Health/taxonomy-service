@@ -12,6 +12,6 @@ NAMING = {
 
 metadata = MetaData(naming_convention=NAMING)
 
-from taxonomy.infrastructure.persistence.schema import tables  # noqa: E402
+from taxonomy.infrastructure.persistence.schema import prompt_tables, tables  # noqa: E402
 
-__all__ = ["metadata", "tables"]
+__all__ = ["metadata", "prompt_tables", "tables"]

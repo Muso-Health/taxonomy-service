@@ -1,10 +1,12 @@
 """Repository ports, owned by the domain. Adapters translate the store's own uniqueness
-guarantees into the domain's conflicts (SlugAlreadyUsed, DuplicateVersion,
+guarantees into the domain's conflicts (SlugAlreadyUsed, PromptKeyAlreadyUsed, DuplicateVersion,
 VersionAlreadyOpen, DuplicateTermCode): a raw integrity error never escapes."""
 
 from typing import Protocol
 from uuid import UUID
 
+from taxonomy.domain.model.prompt import Prompt
+from taxonomy.domain.model.prompt_version import PromptVersion, PromptVersionSummary
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.version import TaxonomyVersion, VersionSummary
 
@@ -37,4 +39,30 @@ class TaxonomyVersionRepository(Protocol):
 
     async def save(self, version: TaxonomyVersion) -> None:
         """Stores the version's status and its current term tree."""
+        ...
+
+
+class PromptRepository(Protocol):
+    async def add(self, prompt: Prompt) -> None: ...
+
+    async def get(self, key: str) -> Prompt | None: ...
+
+    async def save(self, prompt: Prompt) -> None:
+        """Stores the prompt's active version and its update time (the rest is set once)."""
+        ...
+
+
+class PromptVersionRepository(Protocol):
+    async def add(self, version: PromptVersion) -> None: ...
+
+    async def get(self, prompt_id: UUID, version: int) -> PromptVersion | None: ...
+
+    async def get_by_id(self, version_id: UUID) -> PromptVersion | None: ...
+
+    async def summaries(self, prompt_id: UUID) -> list[PromptVersionSummary]:
+        """Every version of the prompt, by number."""
+        ...
+
+    async def save(self, version: PromptVersion) -> None:
+        """Stores the version's status, body and validation."""
         ...

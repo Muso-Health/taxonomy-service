@@ -2,13 +2,20 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
-from taxonomy.domain.repositories import TaxonomyRepository, TaxonomyVersionRepository
+from taxonomy.domain.repositories import (
+    PromptRepository,
+    PromptVersionRepository,
+    TaxonomyRepository,
+    TaxonomyVersionRepository,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class Repositories:
     taxonomies: TaxonomyRepository
     versions: TaxonomyVersionRepository
+    prompts: PromptRepository
+    prompt_versions: PromptVersionRepository
 
 
 class Persistence(Protocol):

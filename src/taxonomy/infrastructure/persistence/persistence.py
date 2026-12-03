@@ -6,6 +6,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from taxonomy.application.ports.persistence import Repositories
+from taxonomy.infrastructure.persistence.repositories.prompt import (
+    SqlPromptRepository,
+    SqlPromptVersionRepository,
+)
 from taxonomy.infrastructure.persistence.repositories.taxonomy import SqlTaxonomyRepository
 from taxonomy.infrastructure.persistence.repositories.version import (
     SqlTaxonomyVersionRepository,
@@ -33,6 +37,8 @@ class PostgresPersistence:
             yield Repositories(
                 taxonomies=SqlTaxonomyRepository(conn, lock=True),
                 versions=SqlTaxonomyVersionRepository(conn, lock=True),
+                prompts=SqlPromptRepository(conn, lock=True),
+                prompt_versions=SqlPromptVersionRepository(conn, lock=True),
             )
 
     @asynccontextmanager
@@ -45,6 +51,8 @@ class PostgresPersistence:
                 yield Repositories(
                     taxonomies=SqlTaxonomyRepository(conn),
                     versions=SqlTaxonomyVersionRepository(conn),
+                    prompts=SqlPromptRepository(conn),
+                    prompt_versions=SqlPromptVersionRepository(conn),
                 )
 
     async def is_reachable(self) -> bool:
