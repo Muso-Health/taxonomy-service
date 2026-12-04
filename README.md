@@ -103,6 +103,7 @@ submit. A validated version refuses edits, submission and signatures (409).
 | `PATCH /prompts/{key}/versions/{version}` | `{"body": ...}`: edit a draft's body |
 | `POST /prompts/{key}/versions/{version}/submit` | open the validation; the author auto-signs when covering |
 | `POST /prompts/{key}/versions/{version}/signatures` | the caller signs the open stage |
+| `GET /prompts/{key}/versions/{version}/validation` | stage, snapshots, signatures (`signer_oid`, `signer_display_name`, `signed_at`), status; 404 if never submitted |
 | `POST /prompts/{key}/active` | `{"version": n}` promote/roll back; `null` clears |
 | `POST /prompts/{key}/versions/{version}/deprecate` | deprecate a validated, non-active version |
 

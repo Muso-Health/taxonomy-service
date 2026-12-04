@@ -1,9 +1,10 @@
-"""Prompt validation (submit, sign), the active-version pointer and deprecation, under the
-taxonomies' rules: membership is asked before the write, and the prompt is locked first."""
+"""Prompt validation (submit, sign, read), the active-version pointer and deprecation, under
+the taxonomies' rules: membership is asked before the write, and the prompt is locked first."""
 
 from dataclasses import dataclass
 from uuid import uuid4
 
+from taxonomy.application.errors import NoValidation
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
 from taxonomy.application.ports.persistence import Persistence, Repositories
@@ -21,6 +22,7 @@ from taxonomy.domain.model.prompt_version import (
     PromptVersion,
     PromptVersionSummary,
 )
+from taxonomy.domain.repositories import PromptRepository, PromptVersionRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +118,27 @@ class SignPromptVersionHandler:
             )
             await repos.prompt_versions.save(version)
         return _view(prompt, version, stage)
+
+
+@dataclass(frozen=True, slots=True)
+class GetPromptValidation:
+    key: str
+    version: int
+
+
+class GetPromptValidationReader:
+    """A version's validation stage and signatures; a version never submitted has none."""
+
+    def __init__(self, prompts: PromptRepository, versions: PromptVersionRepository) -> None:
+        self._prompts = prompts
+        self._versions = versions
+
+    async def __call__(self, request: GetPromptValidation) -> PromptValidationView:
+        prompt = await existing_prompt(self._prompts, request.key)
+        version = await existing_prompt_version(self._versions, prompt, request.version)
+        if version.validation is None:
+            raise NoValidation(version.version)
+        return _view(prompt, version, version.validation)
 
 
 @dataclass(frozen=True, slots=True)

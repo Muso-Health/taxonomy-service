@@ -24,6 +24,7 @@ from taxonomy.application.prompt_authorization import AsPromptOwner
 from taxonomy.application.prompt_governance import (
     DeprecatePromptVersion,
     DeprecatePromptVersionWrite,
+    GetPromptValidationReader,
     SetActivePromptVersion,
     SetActivePromptVersionWrite,
     SignPromptVersionHandler,
@@ -382,6 +383,10 @@ def build_deprecate_prompt_version(
     deps: Dependencies,
 ) -> AsPromptOwner[DeprecatePromptVersion, PromptVersionSummary]:
     return AsPromptOwner(deps.persistence, deps.membership, DeprecatePromptVersionWrite(deps.clock))
+
+
+def build_get_prompt_validation(repos: Repositories) -> GetPromptValidationReader:
+    return GetPromptValidationReader(repos.prompts, repos.prompt_versions)
 
 
 def build_resolve_prompt(repos: Repositories) -> ResolvePromptReader:

@@ -21,6 +21,7 @@ from config.container import (
     build_deprecate_prompt_version,
     build_edit_prompt_body,
     build_get_prompt,
+    build_get_prompt_validation,
     build_open_prompt_draft,
     build_set_active_prompt_version,
     build_sign_prompt_version,
@@ -28,6 +29,7 @@ from config.container import (
 )
 from taxonomy.application.prompt_governance import (
     DeprecatePromptVersion,
+    GetPromptValidation,
     SetActivePromptVersion,
     SignPromptVersion,
     SubmitPromptVersion,
@@ -113,6 +115,18 @@ async def edit_body(
         EditPromptBody(actor=actor.id, key=key, version=version, body=body.body),
     )
     return PromptVersionOut.of(edited)
+
+
+@router.get(
+    VersionPath + "/validation",
+    responses={404: {"description": "No such prompt or version, or never submitted"}},
+)
+async def get_validation(
+    container: ContainerDep, _: CurrentActor, key: str, version: int
+) -> PromptValidationOut:
+    """The version's validation stage and signatures, for any signed-in caller."""
+    view = await container.query(build_get_prompt_validation, GetPromptValidation(key, version))
+    return PromptValidationOut.of(view)
 
 
 @router.post(VersionPath + "/submit", responses=_refusals("Not a draft"))

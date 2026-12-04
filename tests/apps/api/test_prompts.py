@@ -214,6 +214,7 @@ def test_a_draft_copies_the_active_version_or_a_named_one(client: TestClient) ->
         ("POST", "/versions/1/submit", None),
         ("POST", "/versions/1/signatures", None),
         ("POST", "/versions/1/deprecate", None),
+        ("GET", "/versions/1/validation", None),
     ],
 )
 def test_an_unknown_prompt_or_version_is_404(
@@ -357,7 +358,12 @@ def test_an_owner_changed_while_membership_is_asked_is_a_conflict() -> None:
             assert "changed while membership" in response.json()["detail"], path
 
 
-ROUTES = [*WRITES, ("POST", f"{V1}/signatures", None), ("GET", f"/prompts/{KEY}", None)]
+ROUTES = [
+    *WRITES,
+    ("POST", f"{V1}/signatures", None),
+    ("GET", f"/prompts/{KEY}", None),
+    ("GET", f"{V1}/validation", None),
+]
 
 
 @pytest.mark.parametrize(("method", "path", "body"), ROUTES)
@@ -376,14 +382,20 @@ async def test_the_flow_on_postgres(db_engine: AsyncEngine, membership: InMemory
         assert (await api.post("/prompts", json=new())).status_code == 201
         assert (await api.post("/prompts", json=new())).status_code == 409
         assert (await api.patch(V1, json={"body": OTHER})).status_code == 200
-        assert (await api.post(f"{V1}/submit")).json()["status"] == "validated"
+        assert (await api.get(f"{V1}/validation")).status_code == 404
+        submitted = await api.post(f"{V1}/submit")
+        assert submitted.json()["status"] == "validated"
+        assert (await api.get(f"{V1}/validation")).json() == submitted.json()
         assert (await api.patch(V1, json={"body": BODY})).status_code == 409
         active = await api.post(f"/prompts/{KEY}/active", json={"version": 1})
         assert active.status_code == 200
         assert (await api.post(f"/prompts/{KEY}/drafts", json={})).json()["body"] == OTHER
-        assert (await api.post(f"/prompts/{KEY}/versions/2/submit")).status_code == 200
+        second = await api.post(f"/prompts/{KEY}/versions/2/submit")
+        assert second.status_code == 200
         await api.post(f"/prompts/{KEY}/active", json={"version": 2})
         assert (await api.post(f"{V1}/deprecate")).status_code == 200
         found = (await api.get(f"/prompts/{KEY}")).json()
+        stored = (await api.get(f"/prompts/{KEY}/versions/2/validation")).json()
+    assert stored == second.json()
     assert (found["active_version"], found["can_edit"]) == (2, True)
     assert [(v["version"], v["body"]) for v in found["versions"]] == [(1, OTHER), (2, OTHER)]
