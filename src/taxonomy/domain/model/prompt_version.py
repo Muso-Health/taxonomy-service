@@ -24,11 +24,19 @@ TAXONOMY_PLACEHOLDER = "{taxonomy}"
 
 
 def prompt_body(value: str) -> str:
-    """A template ready for validation, exactly as given: not blank, with the placeholder."""
+    """A template ready for validation, exactly as given: not blank, {taxonomy} optional (at
+    most once), and no other brace."""
     if not value.strip():
         raise InvalidPromptBody("a prompt body is required")
-    if TAXONOMY_PLACEHOLDER not in value:
-        raise InvalidPromptBody(f"a prompt body contains the placeholder {TAXONOMY_PLACEHOLDER}")
+    if value.count(TAXONOMY_PLACEHOLDER) > 1:
+        raise InvalidPromptBody(
+            f"a prompt body contains the placeholder {TAXONOMY_PLACEHOLDER} at most once"
+        )
+    before, _, after = value.partition(TAXONOMY_PLACEHOLDER)
+    if any(brace in before + after for brace in "{}"):
+        raise InvalidPromptBody(
+            f"a prompt body contains no brace outside the placeholder {TAXONOMY_PLACEHOLDER}"
+        )
     return value
 
 
@@ -86,9 +94,10 @@ class PromptVersion:
 
     Invariants: the number starts at 1; `validated_at` is set exactly when validated; only a
     draft is edited. A draft may be opened before its body is written (then ""), but a body
-    given or edited is not blank and contains {taxonomy}, checked again at submit: a version
-    past draft always has such a body. At most one version of a prompt is open: `next_draft`
-    checks it against the existing versions, the store guarantees it.
+    given or edited is not blank and has no brace but an optional {taxonomy}, at most once;
+    checked again at submit: a version past draft always has such a body. At most one version
+    of a prompt is open: `next_draft` checks it against the existing versions, the store
+    guarantees it.
 
     Validation: `submit` opens the content_owner stage (draft -> in_validation), `sign` adds
     signatures; the one completing the stage validates the version, for good. A draft has no

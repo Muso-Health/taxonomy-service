@@ -30,7 +30,24 @@ from tests.taxonomy.domain.prompt_builders import (
 )
 
 OTHER_BODY = "Other: {taxonomy}"
-INVALID_BODIES = ["", "  \n", "no placeholder", "{ taxonomy }", "{Taxonomy}", "taxonomy"]
+VALID_BODIES = ["No placeholder", "taxonomy", "{taxonomy}", "Before {taxonomy} after"]
+INVALID_BODIES = [
+    "",
+    "  \n",
+    "{taxonomy} {taxonomy}",
+    "{taxonomy}{taxonomy}{taxonomy}",
+    "{{taxonomy}}",
+    "{taxonomy",
+    "taxonomy}",
+    "{ taxonomy }",
+    "{Taxonomy}",
+    "{fields}",
+    "{taxonomy} {fields}",
+    "{taxonomy} {",
+    "} {taxonomy}",
+    "{}",
+    "{tax{taxonomy}onomy}",
+]
 
 
 def submit(
@@ -141,8 +158,18 @@ def test_one_version_is_open_at_a_time(status: VersionStatus) -> None:
 
 def test_a_body_is_kept_exactly_as_given() -> None:
     draft = a_prompt_version()
-    draft.edit_body("  A {taxonomy} {other}\r\n\n")
-    assert draft.body == "  A {taxonomy} {other}\r\n\n"
+    draft.edit_body("  A {taxonomy} é\r\n\n")
+    assert draft.body == "  A {taxonomy} é\r\n\n"
+
+
+@pytest.mark.parametrize("body", VALID_BODIES)
+def test_the_placeholder_is_optional(body: str) -> None:
+    prompt = a_prompt()
+    assert a_draft(prompt, body=body).body == body
+    draft = a_draft(prompt)
+    draft.edit_body(body)
+    submit(draft, prompt)
+    assert (draft.status, draft.body) == (VersionStatus.VALIDATED, body)
 
 
 @pytest.mark.parametrize("body", INVALID_BODIES)

@@ -429,7 +429,7 @@ async def test_a_prompt_version_round_trips_with_its_exact_body(
     persistence: Persistence,
 ) -> None:
     prompt = await _stored_prompt(persistence)
-    body = "  É {taxonomy}\r\n\t{x} \n"
+    body = "  É {taxonomy}\r\n\tx \n"
     draft = a_prompt_version(prompt.id, body=body)
     async with persistence.writing() as repos:
         await repos.prompt_versions.add(draft)

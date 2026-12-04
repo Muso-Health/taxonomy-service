@@ -19,8 +19,8 @@ from tests.support import OID, bearer
 
 MALLORY = "mallory-oid"
 BODY = "Classify.\n{taxonomy}\n"
-OTHER = "  Other: {taxonomy} {x}\n"
-INVALID_BODIES = ["", "  \n", "no placeholder"]
+OTHER = "  Other: {taxonomy} x\n"
+INVALID_BODIES = ["", "  \n", "{taxonomy} {taxonomy}", "{{taxonomy}}", "{taxonomy", "{Taxonomy}"]
 KEY = "analyzer"
 V1 = f"/prompts/{KEY}/versions/1"
 
@@ -128,6 +128,14 @@ def test_an_invalid_body_is_refused(client: TestClient, body: str) -> None:
     created(client)
     assert client.patch(V1, json={"body": body}).status_code == 422
     assert detail(client)["versions"][0]["body"] == BODY
+
+
+def test_a_body_without_the_placeholder_is_accepted(client: TestClient) -> None:
+    plain = "Answer from the protocol."
+    assert created(client, body=plain)["draft"]["body"] == plain
+    edited = client.patch(V1, json={"body": f"{plain}\n"})
+    assert (edited.status_code, edited.json()["body"]) == (200, f"{plain}\n")
+    assert client.post(f"{V1}/submit").json()["status"] == "validated"
 
 
 def test_a_draft_without_its_body_is_not_submitted(client: TestClient) -> None:

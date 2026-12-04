@@ -22,7 +22,7 @@ READ_KEY = "read-key-for-tests"
 KEY = {"X-Api-Key": READ_KEY}
 ACTIVE = "/service/prompts/analyzer/active"
 VERSIONS = "/service/prompts/analyzer/versions"
-BODIES = {n: f"  Body {n}: {{taxonomy}} {{x}}\r\n" for n in (1, 2, 3)}
+BODIES = {n: f"  Body {n}: {{taxonomy}} x\r\n" for n in (1, 2, 3)}
 
 
 @pytest.fixture

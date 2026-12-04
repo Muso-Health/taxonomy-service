@@ -22,14 +22,18 @@ class PromptIn(BaseModel):
     content_owner_team_id: UUID
     body: str | None = Pydantic(
         default=None,
-        description="The draft's template: not blank, with {taxonomy}; null: written later",
+        description="The draft's template: not blank; {taxonomy} is optional and, if present, "
+        "appears exactly once; no other brace; null: written later",
     )
 
 
 class PromptBodyPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    body: str = Pydantic(description="The template: not blank, with {taxonomy}; kept as sent")
+    body: str = Pydantic(
+        description="The template: not blank; {taxonomy} is optional and, if present, appears "
+        "exactly once; no other brace; kept as sent"
+    )
 
 
 class PromptDraftIn(BaseModel):

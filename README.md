@@ -89,8 +89,9 @@ nothing changed; a membership failure is 503/502 as for signing). Reads are not 
 
 **Prompts.** A global prompt (no countries, no term tree), identified by its `key`, has versions
 under the same lifecycle as a taxonomy's. A version's `body` is a text template, kept exactly as
-sent: not blank and containing `{taxonomy}` (422 otherwise, checked when created, edited and
-submitted). Every write, and signing, needs the caller to cover the content owner team for every
+sent: not blank; `{taxonomy}` is optional and, if present, appears exactly once; no other `{` or
+`}` (422 otherwise, checked when created, edited and submitted). A consumer that needs
+`{taxonomy}` checks it itself. Every write, and signing, needs the caller to cover the content owner team for every
 country (membership asked with no country). One signature validates: a covering author signs at
 submit. A validated version refuses edits, submission and signatures (409).
 
