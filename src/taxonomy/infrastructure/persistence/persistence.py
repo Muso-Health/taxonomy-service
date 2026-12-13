@@ -6,6 +6,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from taxonomy.application.ports.persistence import Repositories
+from taxonomy.infrastructure.persistence.repositories.analysis_profile import (
+    SqlAnalysisProfileRepository,
+    SqlAnalysisProfileVersionRepository,
+)
 from taxonomy.infrastructure.persistence.repositories.own_instructions import (
     SqlOwnInstructionsRepository,
     SqlOwnInstructionsVersionRepository,
@@ -45,6 +49,8 @@ class PostgresPersistence:
                 prompt_versions=SqlPromptVersionRepository(conn, lock=True),
                 own_instructions=SqlOwnInstructionsRepository(conn, lock=True),
                 own_instructions_versions=SqlOwnInstructionsVersionRepository(conn, lock=True),
+                analysis_profiles=SqlAnalysisProfileRepository(conn, lock=True),
+                analysis_profile_versions=SqlAnalysisProfileVersionRepository(conn, lock=True),
             )
 
     @asynccontextmanager
@@ -61,6 +67,8 @@ class PostgresPersistence:
                     prompt_versions=SqlPromptVersionRepository(conn),
                     own_instructions=SqlOwnInstructionsRepository(conn),
                     own_instructions_versions=SqlOwnInstructionsVersionRepository(conn),
+                    analysis_profiles=SqlAnalysisProfileRepository(conn),
+                    analysis_profile_versions=SqlAnalysisProfileVersionRepository(conn),
                 )
 
     async def is_reachable(self) -> bool:

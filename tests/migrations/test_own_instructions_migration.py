@@ -21,6 +21,13 @@ TABLES = {
     "own_instructions_validation_stage",
     "own_instructions_validation_signature",
 }
+# Created by later revisions, so dropped too when going down to 0007.
+LATER_TABLES = {
+    "analysis_profile",
+    "analysis_profile_version",
+    "analysis_profile_validation_stage",
+    "analysis_profile_validation_signature",
+}
 
 
 async def _insert(engine: AsyncEngine, table: str, row: dict[str, Any]) -> Any:
@@ -190,7 +197,7 @@ def test_the_downgrade_drops_the_own_instructions_tables_only(migrated_url: str)
     assert before >= TABLES
     _downgrade(migrated_url, "0007")
     try:
-        assert asyncio.run(_tables(migrated_url)) == before - TABLES
+        assert asyncio.run(_tables(migrated_url)) == before - TABLES - LATER_TABLES
     finally:
         _upgrade(migrated_url)
     assert asyncio.run(_tables(migrated_url)) == before

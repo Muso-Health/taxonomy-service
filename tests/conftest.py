@@ -65,6 +65,10 @@ async def session_engine(migrated_url: str) -> AsyncIterator[AsyncEngine]:
 
 # Every application table, children first. A table no migration has created yet is skipped.
 RESET = [
+    "analysis_profile_validation_signature",
+    "analysis_profile_validation_stage",
+    "analysis_profile_version",
+    "analysis_profile",
     "own_instructions_validation_signature",
     "own_instructions_validation_stage",
     "own_instructions_version",
@@ -86,7 +90,7 @@ RESET = [
 async def db_engine(session_engine: AsyncEngine) -> AsyncEngine:
     """The migrated database, emptied."""
     async with session_engine.begin() as conn:
-        for parent in ("taxonomy", "prompt", "own_instructions"):
+        for parent in ("taxonomy", "prompt", "own_instructions", "analysis_profile"):
             if await conn.scalar(text(f"SELECT to_regclass('public.{parent}')")) is not None:
                 # The active-version pointer references a version: cleared before versions go.
                 await conn.execute(text(f"UPDATE {parent} SET active_version_id = NULL"))

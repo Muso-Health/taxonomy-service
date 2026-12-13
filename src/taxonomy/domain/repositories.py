@@ -6,6 +6,11 @@ integrity error never escapes."""
 from typing import Protocol
 from uuid import UUID
 
+from taxonomy.domain.model.analysis_profile import AnalysisProfile
+from taxonomy.domain.model.analysis_profile_version import (
+    AnalysisProfileVersion,
+    AnalysisProfileVersionSummary,
+)
 from taxonomy.domain.model.own_instructions import OwnInstructions
 from taxonomy.domain.model.own_instructions_version import (
     OwnInstructionsVersion,
@@ -98,5 +103,33 @@ class OwnInstructionsVersionRepository(Protocol):
         ...
 
     async def save(self, version: OwnInstructionsVersion) -> None:
+        """Stores the version's status, body and validation."""
+        ...
+
+
+class AnalysisProfileRepository(Protocol):
+    async def add(self, aggregate: AnalysisProfile) -> None: ...
+
+    async def get(self, key: str) -> AnalysisProfile | None: ...
+
+    async def save(self, aggregate: AnalysisProfile) -> None:
+        """Stores the active version and the update time (the rest is set once)."""
+        ...
+
+
+class AnalysisProfileVersionRepository(Protocol):
+    async def add(self, version: AnalysisProfileVersion) -> None: ...
+
+    async def get(
+        self, analysis_profile_id: UUID, version: int
+    ) -> AnalysisProfileVersion | None: ...
+
+    async def get_by_id(self, version_id: UUID) -> AnalysisProfileVersion | None: ...
+
+    async def summaries(self, analysis_profile_id: UUID) -> list[AnalysisProfileVersionSummary]:
+        """Every version of the own instructions, by number."""
+        ...
+
+    async def save(self, version: AnalysisProfileVersion) -> None:
         """Stores the version's status, body and validation."""
         ...

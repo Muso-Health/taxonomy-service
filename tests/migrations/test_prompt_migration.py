@@ -21,6 +21,10 @@ LATER_TABLES = {
     "own_instructions_version",
     "own_instructions_validation_stage",
     "own_instructions_validation_signature",
+    "analysis_profile",
+    "analysis_profile_version",
+    "analysis_profile_validation_stage",
+    "analysis_profile_validation_signature",
 }
 
 
