@@ -10,6 +10,7 @@ from apps.api.routers import (
     own_instructions,
     prompts,
     service,
+    service_own_instructions,
     service_prompts,
     taxonomies,
 )
@@ -49,4 +50,5 @@ def create_app(container: Container, *, cors_allowed_origins: Sequence[str] = ()
     app.include_router(own_instructions.router)
     app.include_router(service.router)
     app.include_router(service_prompts.router)
+    app.include_router(service_own_instructions.router)
     return app

@@ -6,7 +6,11 @@ from pydantic import BaseModel, ConfigDict
 from pydantic import Field as Pydantic
 
 from apps.api.schemas import SignatureOut
-from taxonomy.application.own_instructions import CreatedOwnInstructions, OwnInstructionsDetail
+from taxonomy.application.own_instructions import (
+    CreatedOwnInstructions,
+    OwnInstructionsDetail,
+    ResolvedOwnInstructions,
+)
 from taxonomy.application.own_instructions_governance import OwnInstructionsValidationView
 from taxonomy.domain.model.own_instructions import OwnInstructions
 from taxonomy.domain.model.own_instructions_version import OwnInstructionsVersionSummary
@@ -169,4 +173,22 @@ class OwnInstructionsValidationOut(BaseModel):
                     for s in stage.signatures
                 ],
             ),
+        )
+
+
+class ServiceOwnInstructionsOut(BaseModel):
+    """A validated own instructions version for backend consumers."""
+
+    key: str
+    version: int = Pydantic(description="The number of the version served, to check a pin")
+    status: VersionStatus
+    body: str = Pydantic(description="The entity dictionary, exactly as stored")
+
+    @classmethod
+    def of(cls, resolved: ResolvedOwnInstructions) -> Self:
+        return cls(
+            key=resolved.own_instructions.key,
+            version=resolved.version.version,
+            status=resolved.version.status,
+            body=resolved.version.body,
         )
