@@ -220,3 +220,69 @@ def test_without_a_configured_key_every_service_read_is_401() -> None:
         for headers in ({}, {"X-Api-Key": ""}, {"X-Api-Key": "anything"}):
             response = service.get(f"/service/taxonomies/{MISSING}/active", headers=headers)
             assert response.status_code == 401
+
+
+# By slug: the taxonomy's stable handle across environments.
+
+SLUG = "community-feedback-categories"
+
+
+def test_the_active_version_is_resolved_by_slug(service: TestClient, container: Container) -> None:
+    taxonomy = _seeded(service, container)
+    by_slug = service.get(f"/service/taxonomies/by-slug/{SLUG}/active", headers=KEY)
+    by_id = service.get(f"/service/taxonomies/{taxonomy.id}/active", headers=KEY)
+    assert by_slug.status_code == 200, by_slug.text
+    assert by_slug.json() == by_id.json()
+    assert by_slug.json()["terms"] == EXPECTED_TERMS
+
+
+def test_a_validated_version_is_read_by_slug_and_number(
+    service: TestClient, container: Container
+) -> None:
+    taxonomy = _seeded(service, container, active=False)
+    response = service.get(f"/service/taxonomies/by-slug/{SLUG}/versions/1", headers=KEY)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["taxonomy_id"], body["slug"], body["version"], body["status"]) == (
+        str(taxonomy.id),
+        SLUG,
+        1,
+        "validated",
+    )
+    assert body["terms"] == EXPECTED_TERMS
+
+
+def test_by_slug_what_does_not_exist_or_is_not_validated_is_404(
+    service: TestClient, container: Container
+) -> None:
+    _seeded(service, container, active=False)
+    with TestClient(create_app(container), headers=AUTH) as user:
+        create(user, slug="drafted")
+        pending_id = create(user, slug="pending")["taxonomy"]["id"]
+        through_validation(user, container, pending_id, 1, complete=False)
+    unknown = service.get("/service/taxonomies/by-slug/nothing/active", headers=KEY)
+    assert unknown.status_code == 404
+    assert unknown.json() == {"detail": "no taxonomy with the slug 'nothing'"}
+    for path in (
+        "/service/taxonomies/by-slug/nothing/versions/1",
+        f"/service/taxonomies/by-slug/{SLUG}/active",  # validated but not active
+        f"/service/taxonomies/by-slug/{SLUG}/versions/2",
+        "/service/taxonomies/by-slug/drafted/versions/1",
+        "/service/taxonomies/by-slug/pending/versions/1",
+        "/service/taxonomies/by-slug/drafted/active",
+    ):
+        assert service.get(path, headers=KEY).status_code == 404, path
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Api-Key": "wrong"}, AUTH])
+def test_by_slug_without_the_right_key_it_is_401(
+    service: TestClient, container: Container, headers: dict[str, str]
+) -> None:
+    _seeded(service, container)
+    for path in (
+        f"/service/taxonomies/by-slug/{SLUG}/active",
+        f"/service/taxonomies/by-slug/{SLUG}/versions/1",
+        "/service/taxonomies/by-slug/nothing/active",
+    ):
+        response = service.get(path, headers=headers)
+        assert response.status_code == 401, path

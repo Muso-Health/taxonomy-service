@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from taxonomy.application.errors import NoActiveVersion, VersionNotFound
+from taxonomy.application.errors import NoActiveVersion, TaxonomySlugNotFound, VersionNotFound
 from taxonomy.application.lookups import existing_taxonomy, existing_version
 from taxonomy.domain.model.taxonomy import Taxonomy
 from taxonomy.domain.model.values import Field
@@ -154,3 +154,26 @@ class ResolveVersionReader:
             if not version.is_validated:
                 raise VersionNotFound(taxonomy.id, request.version)
         return ResolvedVersion(taxonomy=taxonomy, content=content_of(version))
+
+
+@dataclass(frozen=True, slots=True)
+class ResolveVersionBySlug:
+    """`slug`: the taxonomy's stable handle across environments; `version`: a version number,
+    or None for the active version."""
+
+    slug: str
+    version: int | None = None
+
+
+class ResolveVersionBySlugReader:
+    """`ResolveVersionReader`, the taxonomy found by its slug: the same validated-only rule."""
+
+    def __init__(self, taxonomies: TaxonomyRepository, versions: TaxonomyVersionRepository) -> None:
+        self._taxonomies = taxonomies
+        self._resolve = ResolveVersionReader(taxonomies, versions)
+
+    async def __call__(self, request: ResolveVersionBySlug) -> ResolvedVersion:
+        found = await self._taxonomies.list(slug=request.slug)
+        if not found:
+            raise TaxonomySlugNotFound(request.slug)
+        return await self._resolve(ResolveVersion(found[0].id, request.version))

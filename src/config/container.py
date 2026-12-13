@@ -63,6 +63,7 @@ from taxonomy.application.queries import (
     GetVersionContentReader,
     ListTaxonomiesReader,
     ListVersionsReader,
+    ResolveVersionBySlugReader,
     ResolveVersionReader,
     VersionContent,
 )
@@ -375,6 +376,10 @@ def build_get_active_content(repos: Repositories) -> GetActiveContentReader:
 
 def build_resolve_version(repos: Repositories) -> ResolveVersionReader:
     return ResolveVersionReader(repos.taxonomies, repos.versions)
+
+
+def build_resolve_version_by_slug(repos: Repositories) -> ResolveVersionBySlugReader:
+    return ResolveVersionBySlugReader(repos.taxonomies, repos.versions)
 
 
 # Prompts: the writes on an existing prompt are for a caller covering its content owner team.

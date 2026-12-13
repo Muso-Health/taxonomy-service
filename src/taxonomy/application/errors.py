@@ -16,6 +16,11 @@ class TaxonomyNotFound(NotFoundError):
         super().__init__(f"no taxonomy {taxonomy_id}")
 
 
+class TaxonomySlugNotFound(NotFoundError):
+    def __init__(self, slug: str) -> None:
+        super().__init__(f"no taxonomy with the slug {slug!r}")
+
+
 class VersionNotFound(NotFoundError):
     def __init__(self, taxonomy_id: UUID, version: int) -> None:
         super().__init__(f"taxonomy {taxonomy_id} has no version {version}")
