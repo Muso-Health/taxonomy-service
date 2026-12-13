@@ -5,9 +5,13 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 from pydantic import Field as Pydantic
 
-from apps.api.schemas import SignatureOut
+from apps.api.schemas import ServiceTermOut, SignatureOut
 from taxonomy.application.analysis_profile_governance import AnalysisProfileValidationView
-from taxonomy.application.analysis_profiles import AnalysisProfileDetail, CreatedAnalysisProfile
+from taxonomy.application.analysis_profiles import (
+    AnalysisProfileDetail,
+    CreatedAnalysisProfile,
+    ResolvedAnalysisProfile,
+)
 from taxonomy.domain.model.analysis_profile import AnalysisProfile
 from taxonomy.domain.model.analysis_profile_version import (
     AnalysisProfileVersionSummary,
@@ -220,5 +224,66 @@ class AnalysisProfileValidationOut(BaseModel):
                     )
                     for s in stage.signatures
                 ],
+            ),
+        )
+
+
+class ServiceProfileTaxonomyOut(BaseModel):
+    slug: str
+    version: int
+    terms: list[ServiceTermOut] = Pydantic(description="Root terms in order, children nested")
+
+
+class ServiceProfilePromptOut(BaseModel):
+    key: str
+    version: int
+    body: str = Pydantic(description="The template, exactly as stored")
+
+
+class ServiceProfileOwnInstructionsOut(BaseModel):
+    key: str
+    version: int
+    body: str = Pydantic(description="The entity dictionary, exactly as stored")
+
+
+class ServiceAnalysisProfileOut(BaseModel):
+    """A validated profile version for backend consumers: its digest and the three pieces it
+    runs with, resolved, in one read."""
+
+    key: str
+    version: int = Pydantic(description="The number of the version served, to check a pin")
+    status: VersionStatus
+    digest: str = Pydantic(
+        description="sha256 hex of the resolved content of the three pieces: the same content "
+        "has the same digest in every environment"
+    )
+    taxonomy: ServiceProfileTaxonomyOut
+    prompt: ServiceProfilePromptOut
+    own_instructions: ServiceProfileOwnInstructionsOut
+
+    @classmethod
+    def of(cls, resolved: ResolvedAnalysisProfile) -> Self:
+        content, version = resolved.content, resolved.version
+        references = content.references
+        assert version.digest is not None  # served versions are validated
+        return cls(
+            key=resolved.analysis_profile.key,
+            version=version.version,
+            status=version.status,
+            digest=version.digest,
+            taxonomy=ServiceProfileTaxonomyOut(
+                slug=references.taxonomy_slug,
+                version=content.taxonomy.version.version,
+                terms=[ServiceTermOut.of(n) for n in content.taxonomy.terms],
+            ),
+            prompt=ServiceProfilePromptOut(
+                key=references.prompt_key,
+                version=content.prompt.version,
+                body=content.prompt.body,
+            ),
+            own_instructions=ServiceProfileOwnInstructionsOut(
+                key=references.own_instructions_key,
+                version=content.own_instructions.version,
+                body=content.own_instructions.body,
             ),
         )

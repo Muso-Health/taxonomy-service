@@ -31,6 +31,7 @@ from taxonomy.application.analysis_profiles import (
     CreateAnalysisProfileHandler,
     OpenAnalysisProfileDraft,
     OpenAnalysisProfileDraftWrite,
+    ResolveAnalysisProfileReader,
     SetAnalysisProfileReferences,
     set_analysis_profile_references,
 )
@@ -580,3 +581,7 @@ def build_get_analysis_profile_validation(
     return GetAnalysisProfileValidationReader(
         repos.analysis_profiles, repos.analysis_profile_versions
     )
+
+
+def build_resolve_analysis_profile(repos: Repositories) -> ResolveAnalysisProfileReader:
+    return ResolveAnalysisProfileReader(repos)
