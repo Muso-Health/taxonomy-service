@@ -9,6 +9,7 @@ from taxonomy.application.errors import (
     MembershipUnavailable,
     NotAuthorized,
     NotFoundError,
+    ProfileIncoherent,
 )
 from taxonomy.domain.errors import Conflict, Forbidden, Invalid, NotFound, VersionAlreadyOpen
 
@@ -70,6 +71,7 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(Forbidden, _status(403))
     app.add_exception_handler(NotAuthorized, _status(403))
     app.add_exception_handler(ConcurrentChange, _status(409))
+    app.add_exception_handler(ProfileIncoherent, _status(409))
     app.add_exception_handler(MembershipConfigurationError, _membership_misconfigured)
     app.add_exception_handler(MembershipUnavailable, _membership_unavailable)
     app.add_exception_handler(NotFoundError, _status(404))

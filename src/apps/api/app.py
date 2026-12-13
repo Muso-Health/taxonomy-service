@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from apps.api.errors import install_error_handlers
 from apps.api.routers import (
+    analysis_profiles,
     health,
     own_instructions,
     prompts,
@@ -48,6 +49,7 @@ def create_app(container: Container, *, cors_allowed_origins: Sequence[str] = ()
     app.include_router(taxonomies.router)
     app.include_router(prompts.router)
     app.include_router(own_instructions.router)
+    app.include_router(analysis_profiles.router)
     app.include_router(service.router)
     app.include_router(service_prompts.router)
     app.include_router(service_own_instructions.router)

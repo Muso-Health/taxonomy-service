@@ -16,6 +16,24 @@ from typing import Self
 from apps.api.auth import ServiceKey, TokenVerifier
 from config.settings import Settings
 from taxonomy.application.active import DeprecateVersionHandler, SetActiveVersionHandler
+from taxonomy.application.analysis_profile_authorization import AsAnalysisProfileOwner
+from taxonomy.application.analysis_profile_governance import (
+    DeprecateAnalysisProfileVersion,
+    DeprecateAnalysisProfileVersionWrite,
+    GetAnalysisProfileValidationReader,
+    SetActiveAnalysisProfileVersion,
+    SetActiveAnalysisProfileVersionWrite,
+    SignAnalysisProfileVersionHandler,
+    SubmitAnalysisProfileVersionHandler,
+)
+from taxonomy.application.analysis_profiles import (
+    AnalysisProfileDetailReader,
+    CreateAnalysisProfileHandler,
+    OpenAnalysisProfileDraft,
+    OpenAnalysisProfileDraftWrite,
+    SetAnalysisProfileReferences,
+    set_analysis_profile_references,
+)
 from taxonomy.application.authorization import AsContentOwner, TaxonomyDetailReader
 from taxonomy.application.own_instructions import (
     CreateOwnInstructionsHandler,
@@ -88,6 +106,8 @@ from taxonomy.application.validation import (
     SignVersionHandler,
     SubmitVersionHandler,
 )
+from taxonomy.domain.model.analysis_profile import AnalysisProfile
+from taxonomy.domain.model.analysis_profile_version import AnalysisProfileVersionSummary
 from taxonomy.domain.model.own_instructions import OwnInstructions
 from taxonomy.domain.model.own_instructions_version import OwnInstructionsVersionSummary
 from taxonomy.domain.model.prompt import Prompt
@@ -498,3 +518,65 @@ def build_resolve_own_instructions(repos: Repositories) -> ResolveOwnInstruction
 
 def build_import_own_instructions(deps: Dependencies) -> ImportOwnInstructionsHandler:
     return ImportOwnInstructionsHandler(deps.persistence, deps.membership, deps.clock)
+
+
+# Analysis profiles: the writes on an existing one are for a caller covering its content owner
+# team; submit and sign resolve its references.
+
+
+def build_create_analysis_profile(deps: Dependencies) -> CreateAnalysisProfileHandler:
+    return CreateAnalysisProfileHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_get_analysis_profile(deps: Dependencies) -> AnalysisProfileDetailReader:
+    return AnalysisProfileDetailReader(deps.persistence, deps.membership)
+
+
+def build_open_analysis_profile_draft(
+    deps: Dependencies,
+) -> AsAnalysisProfileOwner[OpenAnalysisProfileDraft, AnalysisProfileVersionSummary]:
+    return AsAnalysisProfileOwner(
+        deps.persistence, deps.membership, OpenAnalysisProfileDraftWrite(deps.clock)
+    )
+
+
+def build_set_analysis_profile_references(
+    deps: Dependencies,
+) -> AsAnalysisProfileOwner[SetAnalysisProfileReferences, AnalysisProfileVersionSummary]:
+    return AsAnalysisProfileOwner(
+        deps.persistence, deps.membership, set_analysis_profile_references
+    )
+
+
+def build_submit_analysis_profile_version(
+    deps: Dependencies,
+) -> SubmitAnalysisProfileVersionHandler:
+    return SubmitAnalysisProfileVersionHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_sign_analysis_profile_version(deps: Dependencies) -> SignAnalysisProfileVersionHandler:
+    return SignAnalysisProfileVersionHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_set_active_analysis_profile_version(
+    deps: Dependencies,
+) -> AsAnalysisProfileOwner[SetActiveAnalysisProfileVersion, AnalysisProfile]:
+    return AsAnalysisProfileOwner(
+        deps.persistence, deps.membership, SetActiveAnalysisProfileVersionWrite(deps.clock)
+    )
+
+
+def build_deprecate_analysis_profile_version(
+    deps: Dependencies,
+) -> AsAnalysisProfileOwner[DeprecateAnalysisProfileVersion, AnalysisProfileVersionSummary]:
+    return AsAnalysisProfileOwner(
+        deps.persistence, deps.membership, DeprecateAnalysisProfileVersionWrite(deps.clock)
+    )
+
+
+def build_get_analysis_profile_validation(
+    repos: Repositories,
+) -> GetAnalysisProfileValidationReader:
+    return GetAnalysisProfileValidationReader(
+        repos.analysis_profiles, repos.analysis_profile_versions
+    )
