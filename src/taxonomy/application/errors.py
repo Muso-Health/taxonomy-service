@@ -143,3 +143,64 @@ class OwnInstructionsConcurrentChange(ConcurrentChange):
 class NoActiveOwnInstructionsVersion(NotFoundError):
     def __init__(self, key: str) -> None:
         super().__init__(f"own instructions {key!r} have no active version")
+
+
+class AnalysisProfileNotFound(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"no analysis profile {key!r}")
+
+
+class AnalysisProfileVersionNotFound(NotFoundError):
+    def __init__(self, key: str, version: int) -> None:
+        super().__init__(f"analysis profile {key!r} has no version {version}")
+
+
+class NoActiveAnalysisProfileVersionToCopy(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(
+            f"analysis profile {key!r} has no active version to copy: name copy_from_version"
+        )
+
+
+class AnalysisProfileNotAuthorized(NotAuthorized):
+    def __init__(self, oid: str) -> None:
+        ApplicationError.__init__(
+            self, f"{oid} does not cover the analysis profile's content owner team"
+        )
+
+
+class AnalysisProfileConcurrentChange(ConcurrentChange):
+    def __init__(self) -> None:
+        ApplicationError.__init__(
+            self,
+            "the analysis profile's content owner team changed while membership was checked: retry",
+        )
+
+
+class NoActiveAnalysisProfileVersion(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"analysis profile {key!r} has no active version")
+
+
+class ProfileIncoherent(ApplicationError):
+    """A profile version's references cannot be validated as they stand: a referenced
+    version is missing or not validated, or the prompt does not fit. Checked at submit and
+    at each signature; nothing is written. The edge answers 409."""
+
+
+class ProfileReferenceNotFound(ProfileIncoherent):
+    def __init__(self, what: str) -> None:
+        super().__init__(f"the profile references {what}, which does not exist")
+
+
+class ProfileReferenceNotValidated(ProfileIncoherent):
+    def __init__(self, what: str, status: str) -> None:
+        super().__init__(f"the profile references {what}, which is {status}, not validated")
+
+
+class ProfilePromptPlaceholder(ProfileIncoherent):
+    def __init__(self, what: str, placeholder: str, count: int) -> None:
+        super().__init__(
+            f"the profile's prompt, {what}, must contain {placeholder} exactly once "
+            f"(it contains it {count} times)"
+        )
