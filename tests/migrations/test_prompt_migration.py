@@ -15,6 +15,13 @@ from tests.taxonomy.domain.builders import LATER, NOW, TEAM
 pytestmark = pytest.mark.integration
 
 TABLES = {"prompt", "prompt_version", "prompt_validation_stage", "prompt_validation_signature"}
+# Created by later revisions, so dropped too when going down to 0006.
+LATER_TABLES = {
+    "own_instructions",
+    "own_instructions_version",
+    "own_instructions_validation_stage",
+    "own_instructions_validation_signature",
+}
 
 
 async def _insert(engine: AsyncEngine, table: str, row: dict[str, Any]) -> Any:
@@ -180,7 +187,7 @@ def test_the_downgrade_drops_the_prompt_tables_only(migrated_url: str) -> None:
     assert before >= TABLES
     _downgrade(migrated_url, "0006")
     try:
-        assert asyncio.run(_tables(migrated_url)) == before - TABLES
+        assert asyncio.run(_tables(migrated_url)) == before - TABLES - LATER_TABLES
     finally:
         _upgrade(migrated_url)
     assert asyncio.run(_tables(migrated_url)) == before
