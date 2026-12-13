@@ -155,3 +155,17 @@ class OwnInstructionsKeyAlreadyUsed(Conflict):
 class OwnInstructionsSignerNotCovering(SignerNotCovering):
     def __init__(self, signer_oid: str) -> None:
         Forbidden.__init__(self, f"{signer_oid} does not cover the stage's team: cannot sign")
+
+
+class InvalidProfileReferences(InvalidValue):
+    pass
+
+
+class AnalysisProfileKeyAlreadyUsed(Conflict):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"the key {key!r} is already used by another analysis profile")
+
+
+class AnalysisProfileSignerNotCovering(SignerNotCovering):
+    def __init__(self, signer_oid: str) -> None:
+        Forbidden.__init__(self, f"{signer_oid} does not cover the stage's team: cannot sign")
