@@ -1,7 +1,8 @@
 # taxonomy-service
 
-A governed, versioned registry of taxonomies, prompts and own instructions (entity
-dictionaries), consumed by the data catalog's AI systems.
+A governed, versioned registry of taxonomies, prompts, own instructions (entity
+dictionaries) and analysis profiles (what the semantic analyser runs with), consumed by the
+data catalog's AI systems.
 Python 3.12, FastAPI, async SQLAlchemy Core over asyncpg, Alembic, PostgreSQL 14, Entra ID.
 
 ## Layout (hexagonal)
@@ -59,7 +60,9 @@ Every route but `/health` and `/service/...` needs a valid bearer token (401 oth
 covering the content owner team, 404 unknown
 taxonomy/version/term (or no active version), 409 conflicts (writing to a non-draft version,
 a second open version, a used slug, a term code already used by a sibling), 422 invalid
-input. A term code is unique among its siblings (the terms with the same parent, the roots
+input. A taxonomy's `slug` is its stable handle across environments (its id differs per
+environment): required at creation, unique, and never changed afterwards (`PATCH` refuses it,
+422). A term code is unique among its siblings (the terms with the same parent, the roots
 included): one code may appear under different parents.
 
 Editing is for the content owner team: creating a taxonomy (the team and countries it
@@ -72,7 +75,7 @@ nothing changed; a membership failure is 503/502 as for signing). Reads are not 
 | `GET /health` | status and version |
 | `GET /me` | the caller (Entra oid) |
 | `GET /taxonomies?country=&slug=` | list, each with `active_version` (its number) and `versions` (every version and its status); `country` includes every-country taxonomies |
-| `POST /taxonomies` | create, with its draft version 1; the caller must cover the team for the countries assigned (403 otherwise) |
+| `POST /taxonomies` | create, with its draft version 1 and its required `slug`; the caller must cover the team for the countries assigned (403 otherwise) |
 | `GET /taxonomies/{id}` | metadata, and `can_edit`: whether the caller may open drafts and edit terms (the same coverage check; not on the list) |
 | `GET /taxonomies/{id}/versions` | versions and their status |
 | `GET /taxonomies/{id}/versions/{version}` | the version's nested term tree, any status (draft and in validation included) |
@@ -81,7 +84,7 @@ nothing changed; a membership failure is 503/502 as for signing). Reads are not 
 | `POST /taxonomies/{id}/versions/{version}/terms` | add a term to a draft |
 | `PATCH /taxonomies/{id}/versions/{version}/terms/{term_id}` | edit fields, position, parent; the code is immutable (a different `code` is 422) |
 | `DELETE /taxonomies/{id}/versions/{version}/terms/{term_id}` | remove a term and its subtree |
-| `PATCH /taxonomies/{id}` | change metadata; team and countries frozen while a version is in validation |
+| `PATCH /taxonomies/{id}` | change metadata, never the slug; team and countries frozen while a version is in validation |
 | `POST /taxonomies/{id}/versions/{version}/submit` | open the validation; the author auto-signs when covering |
 | `POST /taxonomies/{id}/versions/{version}/signatures` | the caller signs the open stage |
 | `GET /taxonomies/{id}/versions/{version}/validation` | stage, snapshots, signatures (`signer_oid`, `signer_display_name`, `signed_at`), status |
@@ -131,25 +134,60 @@ it is checked again at submit (422 otherwise, naming the line).
 | `POST /own-instructions/{key}/active` | `{"version": n}` promote/roll back; `null` clears |
 | `POST /own-instructions/{key}/versions/{version}/deprecate` | deprecate a validated, non-active version |
 
+**Analysis profiles.** A global analysis profile, identified by its `key`, is what the
+semantic analyser runs with. A version's content is three references, located in this
+environment by stable handles: `{taxonomy_slug, taxonomy_version, prompt_key, prompt_version,
+own_instructions_key, own_instructions_version}` (slugs, and versions 1 or more: 422
+otherwise). The lifecycle, governance, coverage (the content owner team for every country),
+one required signature (not settable) and author auto-sign mirror own instructions; a draft
+may be opened without its references (then null). At submit, and again at each signature,
+every reference must resolve to an existing, validated version (a deprecated one still
+counts) and the prompt must hold `{taxonomy}` exactly once: otherwise 409, naming the
+reference, and nothing is written. The signature that validates stores the version's
+`digest`: the sha256 hex of a canonical JSON of the resolved content, `{"taxonomy": terms,
+"prompt": body, "own_instructions": body}`, where a term is `{code, fields: [{key, lang,
+value}] as stored, children}` in (position, code) order. Names, slugs, countries, ids,
+version numbers and raw position numbers are left out, so the same content has the same
+digest in every environment. The digest is null until validated.
+
+| Route | |
+| --- | --- |
+| `GET /analysis-profiles/{key}` | metadata, `can_edit`, `active_version` and `versions` (every version with its `references` and `digest`) |
+| `POST /analysis-profiles` | create, with its draft version 1; without `references`, they are set later |
+| `POST /analysis-profiles/{key}/drafts` | open the next draft, with the references of the active version or of `copy_from_version` |
+| `PATCH /analysis-profiles/{key}/versions/{version}` | `{"references": {...}}`: set a draft's references |
+| `POST /analysis-profiles/{key}/versions/{version}/submit` | check the references and open the validation; the author auto-signs when covering, which validates and stores the digest |
+| `POST /analysis-profiles/{key}/versions/{version}/signatures` | the caller signs the open stage; the validating signature stores the digest |
+| `GET /analysis-profiles/{key}/versions/{version}/validation` | stage, snapshots, signatures, status and `digest`; 404 if never submitted |
+| `POST /analysis-profiles/{key}/active` | `{"version": n}` promote/roll back; `null` clears |
+| `POST /analysis-profiles/{key}/versions/{version}/deprecate` | deprecate a validated, non-active version |
+
 **Service reads (machine to machine).** Backend consumers (the semantic analyser, the
 feedback expert) read with the `X-Api-Key` read key (`TAXONOMY_SERVICE_READ_KEY`), never an
 Entra token; the key opens no other route, and a token opens no `/service` route. 401 without
-the right key (before anything is looked up), 404 for an unknown taxonomy, prompt, own
-instructions or version, or no active version.
+the right key (before anything is looked up), 404 for an unknown taxonomy (id or slug),
+prompt, own instructions, analysis profile or version, or no active version.
 
 | Route | |
 | --- | --- |
 | `GET /service/taxonomies/{id}/active` | the active version |
 | `GET /service/taxonomies/{id}/versions/{version}` | a validated version by number (a draft or a version in validation is 404, like a missing one) |
+| `GET /service/taxonomies/by-slug/{slug}/active` | the active version, the taxonomy found by its slug (the same in every environment) |
+| `GET /service/taxonomies/by-slug/{slug}/versions/{version}` | a validated version by number, the taxonomy found by its slug |
 | `GET /service/prompts/{key}/active` | the prompt's active version |
 | `GET /service/prompts/{key}/versions/{version}` | a validated version by number, deprecated or not (any other is 404, like a missing one) |
 | `GET /service/own-instructions/{key}/active` | the own instructions' active version |
 | `GET /service/own-instructions/{key}/versions/{version}` | a validated version by number, deprecated or not (any other is 404, like a missing one) |
+| `GET /service/analysis-profiles/{key}/active` | the profile's active version, its pieces resolved |
+| `GET /service/analysis-profiles/{key}/versions/{version}` | a validated version by number, deprecated or not (any other is 404, like a missing one) |
 
 The prompt and own instructions reads answer `{key, version, status, body}`, `version` the
 number of the version served and `body` the template or dictionary exactly as stored. The taxonomy reads answer `{taxonomy_id, slug, name, countries, version, status, terms}`, `terms` the root
 terms in order, each `{code, position, fields: [{key, lang, value}], children: [...]}`
-(`lang` null when the field has none; fields exactly as stored).
+(`lang` null when the field has none; fields exactly as stored). The analysis profile reads
+answer `{key, version, status, digest, taxonomy: {slug, version, terms}, prompt: {key,
+version, body}, own_instructions: {key, version, body}}`: the digest and everything the
+profile runs with, in one call (`terms` as in the taxonomy reads, bodies exactly as stored).
 
 Governance (PATCH, submit, sign, active, deprecate) needs the caller to cover the content owner
 team for the taxonomy's countries, asked of the `Membership` port (403 otherwise; signing is
@@ -165,6 +203,12 @@ identity. The author's name is captured by the same rule when the draft is opene
 (`author_display_name`), and given to the author's automatic signature at submit, whoever
 submits. Signatures recorded before migration 0005, and versions stored before 0006, have a
 null name.
+
+Migration 0009 gives every taxonomy without a slug one derived from its name (lower-cased,
+whitespace runs joined by hyphens), then makes the slug required. A name that gives no valid
+slug (an accent, a `/`...) or a slug already taken fails the migration, naming each taxonomy,
+and changes nothing: set those slugs by hand (`PATCH` before 0009 still allowed it), then
+migrate again.
 
 ## Deployment (Cloud Run + Cloud SQL)
 
