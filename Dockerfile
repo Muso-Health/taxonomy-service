@@ -5,6 +5,9 @@
 #                        run by scripts/deploy/deploy.sh before the service is deployed)
 #   python -m seed FILE  enters a seed file's taxonomy, validated and active, if absent (a
 #                        Cloud Run job, run by scripts/deploy/seed.sh)
+#   python -m seed_own_instructions FILE --key K ...  imports an entity dictionary as own
+#                        instructions version 1, signed by its covering author, validated and
+#                        active, if absent (no deploy script runs it yet)
 # Migrations are NOT run when the API starts.
 FROM python:3.12-slim
 

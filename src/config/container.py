@@ -67,6 +67,7 @@ from taxonomy.application.queries import (
     VersionContent,
 )
 from taxonomy.application.seed import SeedTaxonomyHandler
+from taxonomy.application.seed_own_instructions import ImportOwnInstructionsHandler
 from taxonomy.application.taxonomies import (
     CreateTaxonomyHandler,
     OpenDraft,
@@ -164,6 +165,19 @@ class Container:
         settings only. No caller is served (every token is refused) and membership covers
         nobody."""
         return cls(token_verifier=_NoCallers(), persistence=database_persistence(settings))
+
+    @classmethod
+    def for_import(cls, settings: Settings) -> Self:
+        """For the own instructions import: the database settings and the configured
+        membership provider (the import signs, so its author's coverage is really asked).
+        No caller is served (every token is refused)."""
+        membership = membership_for(settings)
+        return cls(
+            token_verifier=_NoCallers(),
+            persistence=database_persistence(settings),
+            membership=membership,
+            on_close=membership.aclose if isinstance(membership, CatalogMembership) else None,
+        )
 
     @classmethod
     def in_memory(
@@ -475,3 +489,7 @@ def build_get_own_instructions_validation(
 
 def build_resolve_own_instructions(repos: Repositories) -> ResolveOwnInstructionsReader:
     return ResolveOwnInstructionsReader(repos.own_instructions, repos.own_instructions_versions)
+
+
+def build_import_own_instructions(deps: Dependencies) -> ImportOwnInstructionsHandler:
+    return ImportOwnInstructionsHandler(deps.persistence, deps.membership, deps.clock)
