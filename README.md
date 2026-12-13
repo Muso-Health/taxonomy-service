@@ -1,6 +1,7 @@
 # taxonomy-service
 
-A governed, versioned registry of taxonomies, consumed by the data catalog's AI systems.
+A governed, versioned registry of taxonomies, prompts and own instructions (entity
+dictionaries), consumed by the data catalog's AI systems.
 Python 3.12, FastAPI, async SQLAlchemy Core over asyncpg, Alembic, PostgreSQL 14, Entra ID.
 
 ## Layout (hexagonal)
@@ -107,11 +108,34 @@ submit. A validated version refuses edits, submission and signatures (409).
 | `POST /prompts/{key}/active` | `{"version": n}` promote/roll back; `null` clears |
 | `POST /prompts/{key}/versions/{version}/deprecate` | deprecate a validated, non-active version |
 
+**Own instructions.** Global own instructions (an entity dictionary; no countries, no term
+tree), identified by their `key`, mirror the prompt exactly: the same lifecycle, governance,
+coverage (the content owner team for every country), one required signature (not settable over
+the API) and author auto-sign at submit. A version's `body` is kept exactly as sent and is a
+dictionary, one `label: term; term` per line: blank lines are skipped; every other line has a
+colon (the first one splits it); the label before it, trimmed, is not empty and appears on no
+other line (compared exactly, case included); the terms after it are split on `;` and trimmed,
+and at least one is not empty (empty ones, as after a trailing `;`, are ignored). A draft may
+be opened without its body (then empty), but a body given or edited is a valid dictionary, and
+it is checked again at submit (422 otherwise, naming the line).
+
+| Route | |
+| --- | --- |
+| `GET /own-instructions/{key}` | metadata, `can_edit`, `active_version` and `versions` (every version with its body) |
+| `POST /own-instructions` | create, with its draft version 1; without `body`, it is written later |
+| `POST /own-instructions/{key}/drafts` | open the next draft, with the body of the active version or of `copy_from_version` |
+| `PATCH /own-instructions/{key}/versions/{version}` | `{"body": ...}`: edit a draft's body |
+| `POST /own-instructions/{key}/versions/{version}/submit` | open the validation; the author auto-signs when covering |
+| `POST /own-instructions/{key}/versions/{version}/signatures` | the caller signs the open stage |
+| `GET /own-instructions/{key}/versions/{version}/validation` | stage, snapshots, signatures (`signer_oid`, `signer_display_name`, `signed_at`), status; 404 if never submitted |
+| `POST /own-instructions/{key}/active` | `{"version": n}` promote/roll back; `null` clears |
+| `POST /own-instructions/{key}/versions/{version}/deprecate` | deprecate a validated, non-active version |
+
 **Service reads (machine to machine).** Backend consumers (the semantic analyser, the
 feedback expert) read with the `X-Api-Key` read key (`TAXONOMY_SERVICE_READ_KEY`), never an
 Entra token; the key opens no other route, and a token opens no `/service` route. 401 without
-the right key (before anything is looked up), 404 for an unknown taxonomy, prompt or version, or no
-active version.
+the right key (before anything is looked up), 404 for an unknown taxonomy, prompt, own
+instructions or version, or no active version.
 
 | Route | |
 | --- | --- |
@@ -119,9 +143,11 @@ active version.
 | `GET /service/taxonomies/{id}/versions/{version}` | a validated version by number (a draft or a version in validation is 404, like a missing one) |
 | `GET /service/prompts/{key}/active` | the prompt's active version |
 | `GET /service/prompts/{key}/versions/{version}` | a validated version by number, deprecated or not (any other is 404, like a missing one) |
+| `GET /service/own-instructions/{key}/active` | the own instructions' active version |
+| `GET /service/own-instructions/{key}/versions/{version}` | a validated version by number, deprecated or not (any other is 404, like a missing one) |
 
-The prompt reads answer `{key, version, status, body}`, `version` the number of the version
-served and `body` the template exactly as stored. The taxonomy reads answer `{taxonomy_id, slug, name, countries, version, status, terms}`, `terms` the root
+The prompt and own instructions reads answer `{key, version, status, body}`, `version` the
+number of the version served and `body` the template or dictionary exactly as stored. The taxonomy reads answer `{taxonomy_id, slug, name, countries, version, status, terms}`, `terms` the root
 terms in order, each `{code, position, fields: [{key, lang, value}], children: [...]}`
 (`lang` null when the field has none; fields exactly as stored).
 
@@ -274,3 +300,20 @@ is refused. `source` becomes the version's label. The tree:
 
 Codes are kept exactly as given (the group `other` and its category `other` share theirs:
 codes are unique among siblings only).
+
+### Importing own instructions
+
+`python -m seed_own_instructions <file> --key K --name N --team <UUID> --author-oid <oid>
+[--author-name NAME] [--description D] [--label L]` enters an entity dictionary file as
+**version 1 of the own instructions `K`, validated and active**, if no own instructions have
+that key (`SEED already present …` otherwise: nothing changes). The file, decoded as UTF-8, is
+the body exactly (line endings included) and must be a valid dictionary (see "Own
+instructions"). Unlike the taxonomy seed it does **not** bypass signing: it connects like the
+migration (database settings) and asks the configured membership provider
+(`TAXONOMY_MEMBERSHIP_PROVIDER`, the catalog by default) whether the author covers the team;
+then one write creates the resource and its draft, submits it (the author signs it, which
+validates it: one signature is required) and makes it active (`SEED created …`). The version
+records its author, its validation stage and the author's signature; `--label` becomes its
+label (its source). Exit codes: 0 created or present, 1 failure (nothing written: an author not
+covering the team, an unreachable database or catalog), 2 usage or file error (the message
+names the line of a malformed dictionary). No deploy script runs it yet.
