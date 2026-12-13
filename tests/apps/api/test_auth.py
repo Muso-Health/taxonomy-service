@@ -75,6 +75,8 @@ def test_dev_persona_authenticates_in_dev_mode() -> None:
         assert response.json()["id"] == persona("editor").oid
         assert client.get("/me", headers={"Authorization": "Bearer x"}).status_code == 401
         created = client.post(
-            "/taxonomies", headers=editor, json={"name": "T", "content_owner_team_id": TEAM}
+            "/taxonomies",
+            headers=editor,
+            json={"slug": "t", "name": "T", "content_owner_team_id": TEAM},
         )
         assert created.status_code == 201

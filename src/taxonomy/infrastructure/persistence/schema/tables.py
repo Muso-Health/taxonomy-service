@@ -24,7 +24,8 @@ taxonomy = Table(
     "taxonomy",
     metadata,
     Column("id", UUID(as_uuid=True), primary_key=True),
-    Column("slug", Text, nullable=True, unique=True),
+    # The stable handle across environments: required, set once at creation (0009).
+    Column("slug", Text, nullable=False, unique=True),
     Column("name", Text, nullable=False),
     Column("description", Text, nullable=False, server_default=""),
     Column("content_owner_team_id", UUID(as_uuid=True), nullable=False),

@@ -12,9 +12,14 @@ TEAM = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 AUTHOR = "author-oid"
 
 
+def unique_slug() -> str:
+    """A slug no other test taxonomy has (slugs are unique)."""
+    return f"t-{uuid4().hex}"
+
+
 def a_taxonomy(
     *,
-    slug: str | None = "icd-10",
+    slug: str = "icd-10",
     countries: frozenset[str] = frozenset({"ML"}),
     required_signatures: int = 1,
 ) -> Taxonomy:

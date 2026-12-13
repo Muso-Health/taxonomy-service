@@ -31,7 +31,9 @@ def failing() -> Failing:
 
 
 def _created(client: TestClient) -> str:
-    response = client.post("/taxonomies", json={"name": "T", "content_owner_team_id": TEAM})
+    response = client.post(
+        "/taxonomies", json={"slug": "t", "name": "T", "content_owner_team_id": TEAM}
+    )
     assert response.status_code == 201, response.text
     taxonomy_id: str = response.json()["taxonomy"]["id"]
     return taxonomy_id
@@ -102,12 +104,14 @@ def test_creating_fails_like_signing_and_creates_nothing(
 ) -> None:
     failing.error = error
     response = client_failing.post(
-        "/taxonomies", json={"name": "T", "countries": ["ML"], "content_owner_team_id": TEAM}
+        "/taxonomies",
+        json={"slug": "t", "name": "T", "countries": ["ML"], "content_owner_team_id": TEAM},
     )
     assert response.status_code == status, response.text
     assert client_failing.get("/taxonomies").json()["items"] == []
     # Invalid input is refused before membership is asked.
     invalid = client_failing.post(
-        "/taxonomies", json={"name": "T", "countries": ["Mali"], "content_owner_team_id": TEAM}
+        "/taxonomies",
+        json={"slug": "t", "name": "T", "countries": ["Mali"], "content_owner_team_id": TEAM},
     )
     assert invalid.status_code == 422

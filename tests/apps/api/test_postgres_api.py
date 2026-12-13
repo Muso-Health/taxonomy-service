@@ -75,7 +75,10 @@ async def test_validated_versions_are_immutable_activated_and_rolled_back(
 ) -> None:
     membership.grant(OID, UUID(TEAM))
     created = await _json(
-        await api.post("/taxonomies", json={"name": "T", "content_owner_team_id": TEAM}), 201
+        await api.post(
+            "/taxonomies", json={"slug": "t", "name": "T", "content_owner_team_id": TEAM}
+        ),
+        201,
     )
     tid = created["taxonomy"]["id"]
     terms = f"/taxonomies/{tid}/versions/1/terms"
@@ -118,6 +121,7 @@ async def test_submit_sign_and_guard_on_postgres(
         await api.post(
             "/taxonomies",
             json={
+                "slug": "t",
                 "name": "T",
                 "countries": ["ML", "CI"],
                 "content_owner_team_id": TEAM,

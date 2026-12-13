@@ -55,12 +55,12 @@ def test_per_parent_term_codes_migrate_over_existing_terms(migrated_url: str) ->
 
     from taxonomy.domain.model.version import TaxonomyVersion
     from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
-    from tests.taxonomy.domain.builders import NOW, a_taxonomy
+    from tests.taxonomy.domain.builders import NOW, a_taxonomy, unique_slug
 
     async def write() -> TaxonomyVersion:
         engine = create_async_engine(migrated_url)
         try:
-            taxonomy = a_taxonomy(slug=None)
+            taxonomy = a_taxonomy(slug=unique_slug())
             draft = TaxonomyVersion.first_draft(id=uuid4(), taxonomy_id=taxonomy.id, now=NOW)
             a = draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
             draft.add_term(id=uuid4(), code="A1", parent_id=a.id, fields=[])
@@ -132,9 +132,9 @@ def _signers(version: Any) -> list[tuple[str, str | None]]:
 
 def test_signatures_written_before_display_names_read_with_none(migrated_url: str) -> None:
     """0005 over a signature stored without a name, and back: the read does not fail."""
-    from tests.taxonomy.domain.builders import NOW, a_taxonomy
+    from tests.taxonomy.domain.builders import NOW, a_taxonomy, unique_slug
 
-    taxonomy = a_taxonomy(slug=None, required_signatures=2)
+    taxonomy = a_taxonomy(slug=unique_slug(), required_signatures=2)
 
     async def write_old() -> None:
         version_id = await _old_version(migrated_url, taxonomy, status="in_validation")
@@ -182,9 +182,9 @@ def test_versions_written_before_author_names_read_and_sign_with_none(
     """0006 over a draft stored without its author's name: it reads as None and its author's
     automatic signature has no name; down and up again keeps the signature."""
     from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
-    from tests.taxonomy.domain.builders import NOW, a_taxonomy
+    from tests.taxonomy.domain.builders import NOW, a_taxonomy, unique_slug
 
-    taxonomy = a_taxonomy(slug=None, required_signatures=2)
+    taxonomy = a_taxonomy(slug=unique_slug(), required_signatures=2)
 
     async def submit() -> None:
         engine = create_async_engine(migrated_url)
@@ -214,9 +214,9 @@ def test_versions_written_before_author_names_read_and_sign_with_none(
 def test_author_names_are_dropped_by_the_downgrade_only(migrated_url: str) -> None:
     from taxonomy.domain.model.version import TaxonomyVersion
     from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
-    from tests.taxonomy.domain.builders import NOW, a_taxonomy
+    from tests.taxonomy.domain.builders import NOW, a_taxonomy, unique_slug
 
-    taxonomy = a_taxonomy(slug=None)
+    taxonomy = a_taxonomy(slug=unique_slug())
 
     async def write() -> None:
         engine = create_async_engine(migrated_url)

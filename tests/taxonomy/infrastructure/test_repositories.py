@@ -16,7 +16,14 @@ from taxonomy.domain.model.values import Field
 from taxonomy.domain.model.version import TaxonomyVersion, Term, VersionStatus
 from taxonomy.infrastructure.memory.persistence import InMemoryPersistence
 from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
-from tests.taxonomy.domain.builders import LATER, NOW, a_taxonomy, a_version, label
+from tests.taxonomy.domain.builders import (
+    LATER,
+    NOW,
+    a_taxonomy,
+    a_version,
+    label,
+    unique_slug,
+)
 from tests.taxonomy.domain.prompt_builders import BODY, a_prompt, a_prompt_version
 
 
@@ -58,10 +65,9 @@ async def test_a_slug_is_unique(persistence: Persistence) -> None:
         async with persistence.writing() as repos:
             await repos.taxonomies.add(a_taxonomy(slug="icd-10"))
     async with persistence.writing() as repos:
-        await repos.taxonomies.add(a_taxonomy(slug=None))
-        await repos.taxonomies.add(a_taxonomy(slug=None))
+        await repos.taxonomies.add(a_taxonomy(slug="icd-11"))
     async with persistence.reading() as repos:
-        assert len(await repos.taxonomies.list()) == 3
+        assert len(await repos.taxonomies.list()) == 2
 
 
 async def test_listing_filters_by_country_and_slug(persistence: Persistence) -> None:
@@ -285,7 +291,6 @@ async def test_a_taxonomy_change_is_saved(persistence: Persistence) -> None:
     taxonomy.revise(
         now=NOW,
         validation_in_progress=False,
-        slug="second",
         countries=frozenset({"CI", "SN"}),
         required_signatures=2,
     )
@@ -295,14 +300,23 @@ async def test_a_taxonomy_change_is_saved(persistence: Persistence) -> None:
         found = await repos.taxonomies.get(taxonomy.id)
     assert found is not None
     assert (found.slug, found.countries, found.required_signatures) == (
-        "second",
+        "first",
         frozenset({"CI", "SN"}),
         2,
     )
-    taxonomy.revise(now=NOW, validation_in_progress=False, slug="taken")
-    with pytest.raises(SlugAlreadyUsed):
-        async with persistence.writing() as repos:
-            await repos.taxonomies.save(taxonomy)
+
+
+async def test_saving_never_changes_the_slug(persistence: Persistence) -> None:
+    taxonomy = a_taxonomy(slug="first")
+    async with persistence.writing() as repos:
+        await repos.taxonomies.add(taxonomy)
+        await repos.taxonomies.add(a_taxonomy(slug="taken"))
+    taxonomy.slug = "taken"
+    async with persistence.writing() as repos:
+        await repos.taxonomies.save(taxonomy)
+    async with persistence.reading() as repos:
+        found = await repos.taxonomies.get(taxonomy.id)
+    assert found is not None and found.slug == "first"
 
 
 async def test_the_active_pointer_and_deprecation_are_saved(persistence: Persistence) -> None:
@@ -370,7 +384,7 @@ async def test_a_code_can_move_between_parents_in_one_save(persistence: Persiste
 
 
 async def test_a_seeded_version_round_trips_without_a_stage(persistence: Persistence) -> None:
-    taxonomy = a_taxonomy(slug=None)
+    taxonomy = a_taxonomy(slug=unique_slug())
     root = uuid4()
     seeded = TaxonomyVersion.seeded(
         id=uuid4(),

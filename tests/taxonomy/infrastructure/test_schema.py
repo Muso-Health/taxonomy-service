@@ -9,13 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from taxonomy.domain.model.version import TaxonomyVersion
 from taxonomy.infrastructure.persistence.persistence import PostgresPersistence
-from tests.taxonomy.domain.builders import NOW, a_taxonomy
+from tests.taxonomy.domain.builders import NOW, a_taxonomy, unique_slug
 
 pytestmark = pytest.mark.integration
 
 
 async def _draft(engine: AsyncEngine) -> TaxonomyVersion:
-    taxonomy = a_taxonomy(slug=None)
+    taxonomy = a_taxonomy(slug=unique_slug())
     draft = TaxonomyVersion.first_draft(id=uuid4(), taxonomy_id=taxonomy.id, now=NOW)
     draft.add_term(id=uuid4(), code="A", parent_id=None, fields=[])
     async with PostgresPersistence(engine).writing() as repos:

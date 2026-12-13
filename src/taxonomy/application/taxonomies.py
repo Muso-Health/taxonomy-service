@@ -21,7 +21,7 @@ class CreateTaxonomy:
     """`actor_display_name`: the caller's name from their token, kept as the draft author's."""
 
     actor: str
-    slug: str | None
+    slug: str
     name: str
     description: str
     countries: frozenset[str]
@@ -130,11 +130,10 @@ class OpenDraftHandler:
 
 @dataclass(frozen=True, slots=True)
 class UpdateTaxonomy:
-    """Only what is given changes; `slug=None` clears the slug."""
+    """Only what is given changes. The slug never does: it is set once, at creation."""
 
     actor: str
     taxonomy_id: UUID
-    slug: str | Unset | None = UNSET
     name: str | Unset = UNSET
     description: str | Unset = UNSET
     countries: frozenset[str] | Unset = UNSET
@@ -166,7 +165,6 @@ class UpdateTaxonomyHandler:
                 validation_in_progress=any(
                     s.status is VersionStatus.IN_VALIDATION for s in summaries
                 ),
-                slug=command.slug,
                 name=command.name,
                 description=command.description,
                 countries=command.countries,

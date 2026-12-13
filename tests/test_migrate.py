@@ -59,4 +59,4 @@ def test_the_command_migrates_the_configured_database(migrated_url: str) -> None
         [sys.executable, "-m", "migrate"], cwd="/", env=env, capture_output=True, text=True
     )
     assert done.returncode == 0, done.stderr
-    assert asyncio.run(_version(migrated_url)) == "0008"
+    assert asyncio.run(_version(migrated_url)) == "0009"

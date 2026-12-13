@@ -10,8 +10,8 @@ from taxonomy.domain.model.values import (
     Unset,
     country_code,
     country_codes,
+    required_slug,
     required_text,
-    slug,
 )
 
 
@@ -33,10 +33,12 @@ class Activatable(Protocol):
 @dataclass(eq=False, slots=True)
 class Taxonomy:
     """The aggregate root: what the taxonomy is and where it applies. Its content lives in its
-    versions (`TaxonomyVersion`). `active_version_id` is set by governance only (later)."""
+    versions (`TaxonomyVersion`). `active_version_id` is set by governance only (later).
+    `slug`: the stable handle across environments, required and set once, at creation
+    (`revise` cannot change it)."""
 
     id: UUID
-    slug: str | None
+    slug: str
     name: str
     description: str
     countries: frozenset[str]
@@ -50,7 +52,7 @@ class Taxonomy:
     def __post_init__(self) -> None:
         if self.required_signatures < 1:
             raise InvalidValue("at least one signature is required")
-        self.slug = slug(self.slug)
+        self.slug = required_slug(self.slug)
         self.name = required_text(self.name, "a name")
         self.description = self.description.strip()
         self.countries = country_codes(self.countries)
@@ -60,7 +62,7 @@ class Taxonomy:
         cls,
         *,
         id: UUID,
-        slug: str | None,
+        slug: str,
         name: str,
         description: str,
         countries: frozenset[str],
@@ -86,20 +88,18 @@ class Taxonomy:
         *,
         now: datetime,
         validation_in_progress: bool,
-        slug: str | Unset | None = UNSET,
         name: str | Unset = UNSET,
         description: str | Unset = UNSET,
         countries: Iterable[str] | Unset = UNSET,
         content_owner_team_id: UUID | Unset = UNSET,
         required_signatures: int | Unset = UNSET,
     ) -> None:
-        """Changes what is given, all or nothing. While a version of the taxonomy is in
-        validation its stage holds a snapshot of the team and countries: they cannot change
-        (no re-pointing in v1)."""
+        """Changes what is given, all or nothing; never the slug. While a version of the
+        taxonomy is in validation its stage holds a snapshot of the team and countries: they
+        cannot change (no re-pointing in v1)."""
         changes: dict[str, object] = {
             key: value
             for key, value in {
-                "slug": slug,
                 "name": name,
                 "description": description,
                 "countries": countries,
@@ -115,7 +115,7 @@ class Taxonomy:
         )
         if validation_in_progress and moves_owner:
             raise ValidationInProgress()
-        for field in ("slug", "name", "description", "countries", "content_owner_team_id"):
+        for field in ("name", "description", "countries", "content_owner_team_id"):
             setattr(self, field, getattr(revised, field))
         self.required_signatures = revised.required_signatures
         self.updated_at = now

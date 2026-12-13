@@ -33,10 +33,12 @@ def test_creating_a_taxonomy_opens_draft_version_1(client: TestClient) -> None:
     assert content["terms"] == []
 
 
-def test_slug_and_countries_are_optional(client: TestClient) -> None:
-    response = client.post("/taxonomies", json={"name": "T", "content_owner_team_id": TEAM})
+def test_countries_are_optional(client: TestClient) -> None:
+    response = client.post(
+        "/taxonomies", json={"slug": "t", "name": "T", "content_owner_team_id": TEAM}
+    )
     assert response.status_code == 201
-    assert response.json()["taxonomy"]["slug"] is None
+    assert response.json()["taxonomy"]["slug"] == "t"
     assert response.json()["taxonomy"]["countries"] == []
 
 
@@ -56,6 +58,8 @@ def test_a_used_slug_is_a_conflict(client: TestClient) -> None:
         {"name": "T", "content_owner_team_id": "nope"},
         {"name": "T"},
         {"name": "T", "content_owner_team_id": TEAM, "slug": "Not A Slug"},
+        {"name": "T", "content_owner_team_id": TEAM},
+        {"name": "T", "content_owner_team_id": TEAM, "slug": None},
         {"name": "T", "content_owner_team_id": TEAM, "countries": ["MLI"]},
     ],
 )
@@ -359,6 +363,6 @@ def test_required_signatures_is_set_on_creation(client: TestClient) -> None:
     assert create(client, required_signatures=3)["taxonomy"]["required_signatures"] == 3
     response = client.post(
         "/taxonomies",
-        json={"name": "T", "content_owner_team_id": TEAM, "required_signatures": 0},
+        json={"slug": "t", "name": "T", "content_owner_team_id": TEAM, "required_signatures": 0},
     )
     assert response.status_code == 422

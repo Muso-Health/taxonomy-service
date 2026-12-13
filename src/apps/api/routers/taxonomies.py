@@ -238,19 +238,17 @@ async def remove_term(
     "/{taxonomy_id}",
     responses={
         403: {"description": "The caller does not cover the content owner team"},
-        409: {"description": "Team or countries while a version is in validation; slug used"},
+        409: {"description": "Team or countries while a version is in validation"},
     },
 )
 async def update_taxonomy(
     container: ContainerDep, actor: CurrentActor, taxonomy_id: UUID, body: TaxonomyPatch
 ) -> TaxonomyOut:
-    sent = body.model_fields_set
     taxonomy = await container.call(
         build_update_taxonomy,
         UpdateTaxonomy(
             actor=actor.id,
             taxonomy_id=taxonomy_id,
-            slug=body.slug if "slug" in sent else UNSET,
             name=body.name if body.name is not None else UNSET,
             description=body.description if body.description is not None else UNSET,
             countries=frozenset(body.countries) if body.countries is not None else UNSET,

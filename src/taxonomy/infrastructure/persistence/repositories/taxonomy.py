@@ -46,24 +46,19 @@ class SqlTaxonomyRepository:
             )
 
     async def save(self, taxonomy: Taxonomy) -> None:
-        try:
-            await self._conn.execute(
-                update(t)
-                .where(t.c.id == taxonomy.id)
-                .values(
-                    slug=taxonomy.slug,
-                    name=taxonomy.name,
-                    description=taxonomy.description,
-                    content_owner_team_id=taxonomy.content_owner_team_id,
-                    active_version_id=taxonomy.active_version_id,
-                    updated_at=taxonomy.updated_at,
-                    required_signatures=taxonomy.required_signatures,
-                )
+        """Everything but the slug, which is written once, by `add`."""
+        await self._conn.execute(
+            update(t)
+            .where(t.c.id == taxonomy.id)
+            .values(
+                name=taxonomy.name,
+                description=taxonomy.description,
+                content_owner_team_id=taxonomy.content_owner_team_id,
+                active_version_id=taxonomy.active_version_id,
+                updated_at=taxonomy.updated_at,
+                required_signatures=taxonomy.required_signatures,
             )
-        except IntegrityError as error:
-            if violated_constraint(error) == "uq_taxonomy_slug":
-                raise SlugAlreadyUsed(taxonomy.slug) from None
-            raise
+        )
         await self._conn.execute(delete(tc).where(tc.c.taxonomy_id == taxonomy.id))
         if taxonomy.countries:
             await self._conn.execute(

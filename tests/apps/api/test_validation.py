@@ -230,7 +230,6 @@ def test_team_and_countries_change_when_no_validation_is_open(
             "content_owner_team_id": other,
             "countries": [],
             "required_signatures": 2,
-            "slug": None,
             "description": "New",
         },
     )
@@ -241,7 +240,7 @@ def test_team_and_countries_change_when_no_validation_is_open(
         [],
         2,
     )
-    assert (body["slug"], body["description"]) == (None, "New")
+    assert (body["slug"], body["description"]) == ("icd-10", "New")
     # Alice no longer covers the (new) owner team.
     assert _patch(client, tid, {"name": "X"}).status_code == 403
 
@@ -255,6 +254,8 @@ def test_team_and_countries_change_when_no_validation_is_open(
         {"required_signatures": 0},
         {"content_owner_team_id": None},
         {"unknown": 1},
+        {"slug": "other"},
+        {"slug": None},
     ],
 )
 def test_invalid_taxonomy_changes_are_422(
@@ -272,15 +273,27 @@ def test_changing_a_taxonomy_needs_cover_and_existence(
     assert _patch(client, tid, {"name": "X"}, oid=MALLORY).status_code == 403
     membership.grant(ALICE, TEAM_ID)
     assert _patch(client, str(uuid4()), {"name": "X"}).status_code == 404
-    create(client, slug="taken")
-    assert _patch(client, tid, {"slug": "taken"}).status_code == 409
+
+
+def test_the_slug_cannot_change(client: TestClient, membership: InMemoryMembership) -> None:
+    membership.grant(ALICE, TEAM_ID)
+    tid = _new(client)
+    assert _patch(client, tid, {"slug": "renamed", "name": "X"}).status_code == 422
+    found = client.get(f"/taxonomies/{tid}").json()
+    assert (found["slug"], found["name"]) == ("icd-10", "ICD-10")
 
 
 # Signer names: from the validated token, name first, then preferred_username, else null.
 
 
 def _created_by(client: TestClient, headers: dict[str, str], **overrides: Any) -> str:
-    body = {"name": "T", "countries": ["ML", "CI"], "content_owner_team_id": TEAM, **overrides}
+    body = {
+        "slug": "t",
+        "name": "T",
+        "countries": ["ML", "CI"],
+        "content_owner_team_id": TEAM,
+        **overrides,
+    }
     response = client.post("/taxonomies", json=body, headers=headers)
     assert response.status_code == 201, response.text
     taxonomy_id: str = response.json()["taxonomy"]["id"]

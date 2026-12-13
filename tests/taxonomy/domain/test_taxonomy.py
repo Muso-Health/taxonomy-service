@@ -30,7 +30,7 @@ def test_a_name_is_required() -> None:
     with pytest.raises(InvalidValue):
         Taxonomy.create(
             id=uuid4(),
-            slug=None,
+            slug="t",
             name="  ",
             description="",
             countries=frozenset(),
@@ -42,20 +42,41 @@ def test_a_name_is_required() -> None:
 def test_the_name_and_description_are_trimmed() -> None:
     taxonomy = Taxonomy.create(
         id=uuid4(),
-        slug=None,
+        slug="icd",
         name=" ICD ",
         description=" d ",
         countries=frozenset(),
         content_owner_team_id=TEAM,
         now=NOW,
     )
-    assert (taxonomy.name, taxonomy.description, taxonomy.slug) == ("ICD", "d", None)
+    assert (taxonomy.name, taxonomy.description, taxonomy.slug) == ("ICD", "d", "icd")
+
+
+@pytest.mark.parametrize("bad", [None, "", "ICD 10", "-icd"])
+def test_a_slug_is_required_and_valid(bad: str | None) -> None:
+    with pytest.raises(InvalidValue):
+        Taxonomy.create(
+            id=uuid4(),
+            slug=bad,  # type: ignore[arg-type]
+            name="T",
+            description="",
+            countries=frozenset(),
+            content_owner_team_id=TEAM,
+            now=NOW,
+        )
+
+
+def test_revising_cannot_touch_the_slug() -> None:
+    taxonomy = a_taxonomy()
+    with pytest.raises(TypeError):
+        taxonomy.revise(now=LATER, validation_in_progress=False, slug="other")  # type: ignore[call-arg]
+    assert taxonomy.slug == "icd-10"
 
 
 def test_one_signature_is_required_by_default() -> None:
     taxonomy = Taxonomy.create(
         id=uuid4(),
-        slug=None,
+        slug="t",
         name="T",
         description="",
         countries=frozenset(),
@@ -80,14 +101,17 @@ def test_revising_changes_what_is_given_and_the_update_time() -> None:
         countries=frozenset({"ci"}),
         content_owner_team_id=other,
         required_signatures=2,
-        slug=None,
     )
     assert (taxonomy.name, taxonomy.countries, taxonomy.content_owner_team_id) == (
         "New",
         frozenset({"CI"}),
         other,
     )
-    assert (taxonomy.required_signatures, taxonomy.slug, taxonomy.updated_at) == (2, None, LATER)
+    assert (taxonomy.required_signatures, taxonomy.slug, taxonomy.updated_at) == (
+        2,
+        "icd-10",
+        LATER,
+    )
     assert taxonomy.description == "Diagnoses"
 
 

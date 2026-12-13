@@ -38,7 +38,9 @@ class FieldBody(BaseModel):
 class TaxonomyIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    slug: str | None = None
+    slug: str = Pydantic(
+        description="The stable handle across environments: a slug, unique, set once here"
+    )
     name: str
     description: str = ""
     countries: list[str] = Pydantic(
@@ -51,12 +53,12 @@ class TaxonomyIn(BaseModel):
 
 
 class TaxonomyPatch(BaseModel):
-    """Only the members sent change. `slug: null` clears the slug; the other members cannot
-    be null. The team and countries cannot change while a version is in validation."""
+    """Only the members sent change; none can be null. The slug is not here: it is set once,
+    at creation (sending it is refused). The team and countries cannot change while a
+    version is in validation."""
 
     model_config = ConfigDict(extra="forbid")
 
-    slug: str | None = None
     name: str | None = None
     description: str | None = None
     countries: list[str] | None = None
@@ -64,8 +66,8 @@ class TaxonomyPatch(BaseModel):
     required_signatures: int | None = Pydantic(default=None, ge=1)
 
     @model_validator(mode="after")
-    def _only_slug_is_nullable(self) -> Self:
-        for name in self.model_fields_set - {"slug"}:
+    def _none_is_nullable(self) -> Self:
+        for name in self.model_fields_set:
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -73,7 +75,7 @@ class TaxonomyPatch(BaseModel):
 
 class TaxonomyOut(BaseModel):
     id: UUID
-    slug: str | None
+    slug: str
     name: str
     description: str
     countries: list[str] = Pydantic(description="Sorted; empty: every country")
@@ -340,7 +342,7 @@ class ServiceTermOut(BaseModel):
 
 class ServiceVersionOut(BaseModel):
     taxonomy_id: UUID
-    slug: str | None
+    slug: str
     name: str
     countries: list[str] = Pydantic(description="Sorted; empty: every country")
     version: int

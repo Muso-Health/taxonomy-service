@@ -46,18 +46,15 @@ class InMemoryTaxonomyRepository:
         self._state = state
 
     async def add(self, taxonomy: Taxonomy) -> None:
-        if taxonomy.slug is not None and any(
-            t.slug == taxonomy.slug for t in self._state.taxonomies.values()
-        ):
+        if any(t.slug == taxonomy.slug for t in self._state.taxonomies.values()):
             raise SlugAlreadyUsed(taxonomy.slug)
         self._state.taxonomies[taxonomy.id] = copy.deepcopy(taxonomy)
 
     async def save(self, taxonomy: Taxonomy) -> None:
-        if taxonomy.slug is not None and any(
-            t.slug == taxonomy.slug and t.id != taxonomy.id for t in self._state.taxonomies.values()
-        ):
-            raise SlugAlreadyUsed(taxonomy.slug)
-        self._state.taxonomies[taxonomy.id] = copy.deepcopy(taxonomy)
+        """Everything but the slug, which is written once, by `add`."""
+        saved = copy.deepcopy(taxonomy)
+        saved.slug = self._state.taxonomies[taxonomy.id].slug
+        self._state.taxonomies[taxonomy.id] = saved
 
     async def get(self, taxonomy_id: UUID) -> Taxonomy | None:
         found = self._state.taxonomies.get(taxonomy_id)

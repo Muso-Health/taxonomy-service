@@ -56,6 +56,15 @@ def country_codes(values: Iterable[str]) -> frozenset[str]:
     return frozenset(country_code(v) for v in values)
 
 
+def required_slug(value: str | None) -> str:
+    """A slug that must be there: a taxonomy's stable, cross-environment handle."""
+    if value is None:
+        raise InvalidValue("a slug is required")
+    checked = slug(value)
+    assert checked is not None
+    return checked
+
+
 def slug(value: str | None) -> str | None:
     if value is None:
         return None
