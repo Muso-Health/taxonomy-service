@@ -17,6 +17,25 @@ from apps.api.auth import ServiceKey, TokenVerifier
 from config.settings import Settings
 from taxonomy.application.active import DeprecateVersionHandler, SetActiveVersionHandler
 from taxonomy.application.authorization import AsContentOwner, TaxonomyDetailReader
+from taxonomy.application.own_instructions import (
+    CreateOwnInstructionsHandler,
+    EditOwnInstructionsBody,
+    OpenOwnInstructionsDraft,
+    OpenOwnInstructionsDraftWrite,
+    OwnInstructionsDetailReader,
+    ResolveOwnInstructionsReader,
+    edit_own_instructions_body,
+)
+from taxonomy.application.own_instructions_authorization import AsOwnInstructionsOwner
+from taxonomy.application.own_instructions_governance import (
+    DeprecateOwnInstructionsVersion,
+    DeprecateOwnInstructionsVersionWrite,
+    GetOwnInstructionsValidationReader,
+    SetActiveOwnInstructionsVersion,
+    SetActiveOwnInstructionsVersionWrite,
+    SignOwnInstructionsVersionHandler,
+    SubmitOwnInstructionsVersionHandler,
+)
 from taxonomy.application.ports.clock import Clock
 from taxonomy.application.ports.membership import Membership
 from taxonomy.application.ports.persistence import Persistence, Repositories
@@ -67,6 +86,8 @@ from taxonomy.application.validation import (
     SignVersionHandler,
     SubmitVersionHandler,
 )
+from taxonomy.domain.model.own_instructions import OwnInstructions
+from taxonomy.domain.model.own_instructions_version import OwnInstructionsVersionSummary
 from taxonomy.domain.model.prompt import Prompt
 from taxonomy.domain.model.prompt_version import PromptVersionSummary
 from taxonomy.domain.model.version import Term
@@ -391,3 +412,66 @@ def build_get_prompt_validation(repos: Repositories) -> GetPromptValidationReade
 
 def build_resolve_prompt(repos: Repositories) -> ResolvePromptReader:
     return ResolvePromptReader(repos.prompts, repos.prompt_versions)
+
+
+# Own instructions: the writes on existing ones are for a caller covering their content owner team.
+
+
+def build_create_own_instructions(deps: Dependencies) -> CreateOwnInstructionsHandler:
+    return CreateOwnInstructionsHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_get_own_instructions(deps: Dependencies) -> OwnInstructionsDetailReader:
+    return OwnInstructionsDetailReader(deps.persistence, deps.membership)
+
+
+def build_open_own_instructions_draft(
+    deps: Dependencies,
+) -> AsOwnInstructionsOwner[OpenOwnInstructionsDraft, OwnInstructionsVersionSummary]:
+    return AsOwnInstructionsOwner(
+        deps.persistence, deps.membership, OpenOwnInstructionsDraftWrite(deps.clock)
+    )
+
+
+def build_edit_own_instructions_body(
+    deps: Dependencies,
+) -> AsOwnInstructionsOwner[EditOwnInstructionsBody, OwnInstructionsVersionSummary]:
+    return AsOwnInstructionsOwner(deps.persistence, deps.membership, edit_own_instructions_body)
+
+
+def build_submit_own_instructions_version(
+    deps: Dependencies,
+) -> SubmitOwnInstructionsVersionHandler:
+    return SubmitOwnInstructionsVersionHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_sign_own_instructions_version(deps: Dependencies) -> SignOwnInstructionsVersionHandler:
+    return SignOwnInstructionsVersionHandler(deps.persistence, deps.membership, deps.clock)
+
+
+def build_set_active_own_instructions_version(
+    deps: Dependencies,
+) -> AsOwnInstructionsOwner[SetActiveOwnInstructionsVersion, OwnInstructions]:
+    return AsOwnInstructionsOwner(
+        deps.persistence, deps.membership, SetActiveOwnInstructionsVersionWrite(deps.clock)
+    )
+
+
+def build_deprecate_own_instructions_version(
+    deps: Dependencies,
+) -> AsOwnInstructionsOwner[DeprecateOwnInstructionsVersion, OwnInstructionsVersionSummary]:
+    return AsOwnInstructionsOwner(
+        deps.persistence, deps.membership, DeprecateOwnInstructionsVersionWrite(deps.clock)
+    )
+
+
+def build_get_own_instructions_validation(
+    repos: Repositories,
+) -> GetOwnInstructionsValidationReader:
+    return GetOwnInstructionsValidationReader(
+        repos.own_instructions, repos.own_instructions_versions
+    )
+
+
+def build_resolve_own_instructions(repos: Repositories) -> ResolveOwnInstructionsReader:
+    return ResolveOwnInstructionsReader(repos.own_instructions, repos.own_instructions_versions)
