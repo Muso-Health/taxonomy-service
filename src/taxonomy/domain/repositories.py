@@ -1,10 +1,16 @@
 """Repository ports, owned by the domain. Adapters translate the store's own uniqueness
-guarantees into the domain's conflicts (SlugAlreadyUsed, PromptKeyAlreadyUsed, DuplicateVersion,
-VersionAlreadyOpen, DuplicateTermCode): a raw integrity error never escapes."""
+guarantees into the domain's conflicts (SlugAlreadyUsed, PromptKeyAlreadyUsed,
+OwnInstructionsKeyAlreadyUsed, DuplicateVersion, VersionAlreadyOpen, DuplicateTermCode): a raw
+integrity error never escapes."""
 
 from typing import Protocol
 from uuid import UUID
 
+from taxonomy.domain.model.own_instructions import OwnInstructions
+from taxonomy.domain.model.own_instructions_version import (
+    OwnInstructionsVersion,
+    OwnInstructionsVersionSummary,
+)
 from taxonomy.domain.model.prompt import Prompt
 from taxonomy.domain.model.prompt_version import PromptVersion, PromptVersionSummary
 from taxonomy.domain.model.taxonomy import Taxonomy
@@ -64,5 +70,33 @@ class PromptVersionRepository(Protocol):
         ...
 
     async def save(self, version: PromptVersion) -> None:
+        """Stores the version's status, body and validation."""
+        ...
+
+
+class OwnInstructionsRepository(Protocol):
+    async def add(self, aggregate: OwnInstructions) -> None: ...
+
+    async def get(self, key: str) -> OwnInstructions | None: ...
+
+    async def save(self, aggregate: OwnInstructions) -> None:
+        """Stores the active version and the update time (the rest is set once)."""
+        ...
+
+
+class OwnInstructionsVersionRepository(Protocol):
+    async def add(self, version: OwnInstructionsVersion) -> None: ...
+
+    async def get(
+        self, own_instructions_id: UUID, version: int
+    ) -> OwnInstructionsVersion | None: ...
+
+    async def get_by_id(self, version_id: UUID) -> OwnInstructionsVersion | None: ...
+
+    async def summaries(self, own_instructions_id: UUID) -> list[OwnInstructionsVersionSummary]:
+        """Every version of the own instructions, by number."""
+        ...
+
+    async def save(self, version: OwnInstructionsVersion) -> None:
         """Stores the version's status, body and validation."""
         ...

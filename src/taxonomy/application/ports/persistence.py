@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from taxonomy.domain.repositories import (
+    OwnInstructionsRepository,
+    OwnInstructionsVersionRepository,
     PromptRepository,
     PromptVersionRepository,
     TaxonomyRepository,
@@ -16,6 +18,8 @@ class Repositories:
     versions: TaxonomyVersionRepository
     prompts: PromptRepository
     prompt_versions: PromptVersionRepository
+    own_instructions: OwnInstructionsRepository
+    own_instructions_versions: OwnInstructionsVersionRepository
 
 
 class Persistence(Protocol):

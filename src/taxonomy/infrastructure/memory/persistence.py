@@ -14,9 +14,15 @@ from taxonomy.application.ports.persistence import Repositories
 from taxonomy.domain.errors import (
     DuplicateTermCode,
     DuplicateVersion,
+    OwnInstructionsKeyAlreadyUsed,
     PromptKeyAlreadyUsed,
     SlugAlreadyUsed,
     VersionAlreadyOpen,
+)
+from taxonomy.domain.model.own_instructions import OwnInstructions
+from taxonomy.domain.model.own_instructions_version import (
+    OwnInstructionsVersion,
+    OwnInstructionsVersionSummary,
 )
 from taxonomy.domain.model.prompt import Prompt
 from taxonomy.domain.model.prompt_version import PromptVersion, PromptVersionSummary
@@ -31,6 +37,8 @@ class _State:
     versions: dict[UUID, TaxonomyVersion] = field(default_factory=dict)
     prompts: dict[UUID, Prompt] = field(default_factory=dict)
     prompt_versions: dict[UUID, PromptVersion] = field(default_factory=dict)
+    own_instructions: dict[UUID, OwnInstructions] = field(default_factory=dict)
+    own_instructions_versions: dict[UUID, OwnInstructionsVersion] = field(default_factory=dict)
 
 
 class InMemoryTaxonomyRepository:
@@ -158,6 +166,61 @@ class InMemoryPromptVersionRepository:
         self._state.prompt_versions[version.id] = copy.deepcopy(version)
 
 
+class InMemoryOwnInstructionsRepository:
+    def __init__(self, state: _State) -> None:
+        self._state = state
+
+    async def add(self, aggregate: OwnInstructions) -> None:
+        if any(o.key == aggregate.key for o in self._state.own_instructions.values()):
+            raise OwnInstructionsKeyAlreadyUsed(aggregate.key)
+        self._state.own_instructions[aggregate.id] = copy.deepcopy(aggregate)
+
+    async def get(self, key: str) -> OwnInstructions | None:
+        for found in self._state.own_instructions.values():
+            if found.key == key:
+                return copy.deepcopy(found)
+        return None
+
+    async def save(self, aggregate: OwnInstructions) -> None:
+        self._state.own_instructions[aggregate.id] = copy.deepcopy(aggregate)
+
+
+class InMemoryOwnInstructionsVersionRepository:
+    def __init__(self, state: _State) -> None:
+        self._state = state
+
+    async def add(self, version: OwnInstructionsVersion) -> None:
+        for other in self._state.own_instructions_versions.values():
+            if other.own_instructions_id != version.own_instructions_id:
+                continue
+            if other.version == version.version:
+                raise DuplicateVersion(version.version)
+            if other.is_open and version.is_open:
+                raise VersionAlreadyOpen(other.version, other.status.value)
+        self._state.own_instructions_versions[version.id] = copy.deepcopy(version)
+
+    async def get(self, own_instructions_id: UUID, version: int) -> OwnInstructionsVersion | None:
+        for found in self._state.own_instructions_versions.values():
+            if found.own_instructions_id == own_instructions_id and found.version == version:
+                return copy.deepcopy(found)
+        return None
+
+    async def get_by_id(self, version_id: UUID) -> OwnInstructionsVersion | None:
+        found = self._state.own_instructions_versions.get(version_id)
+        return copy.deepcopy(found) if found is not None else None
+
+    async def summaries(self, own_instructions_id: UUID) -> list[OwnInstructionsVersionSummary]:
+        found = [
+            v.summary()
+            for v in self._state.own_instructions_versions.values()
+            if v.own_instructions_id == own_instructions_id
+        ]
+        return sorted(found, key=lambda s: s.version)
+
+    async def save(self, version: OwnInstructionsVersion) -> None:
+        self._state.own_instructions_versions[version.id] = copy.deepcopy(version)
+
+
 class InMemoryPersistence:
     def __init__(self) -> None:
         self._state = _State()
@@ -169,6 +232,8 @@ class InMemoryPersistence:
             versions=InMemoryTaxonomyVersionRepository(state),
             prompts=InMemoryPromptRepository(state),
             prompt_versions=InMemoryPromptVersionRepository(state),
+            own_instructions=InMemoryOwnInstructionsRepository(state),
+            own_instructions_versions=InMemoryOwnInstructionsVersionRepository(state),
         )
 
     @asynccontextmanager
@@ -182,6 +247,8 @@ class InMemoryPersistence:
                 self._state.versions = snapshot.versions
                 self._state.prompts = snapshot.prompts
                 self._state.prompt_versions = snapshot.prompt_versions
+                self._state.own_instructions = snapshot.own_instructions
+                self._state.own_instructions_versions = snapshot.own_instructions_versions
                 raise
 
     @asynccontextmanager
