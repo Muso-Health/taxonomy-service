@@ -101,3 +101,40 @@ class PromptConcurrentChange(ConcurrentChange):
 class NoActivePromptVersion(NotFoundError):
     def __init__(self, key: str) -> None:
         super().__init__(f"prompt {key!r} has no active version")
+
+
+class OwnInstructionsNotFound(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"no own instructions {key!r}")
+
+
+class OwnInstructionsVersionNotFound(NotFoundError):
+    def __init__(self, key: str, version: int) -> None:
+        super().__init__(f"own instructions {key!r} have no version {version}")
+
+
+class NoActiveOwnInstructionsVersionToCopy(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(
+            f"own instructions {key!r} have no active version to copy: name copy_from_version"
+        )
+
+
+class OwnInstructionsNotAuthorized(NotAuthorized):
+    def __init__(self, oid: str) -> None:
+        ApplicationError.__init__(
+            self, f"{oid} does not cover the own instructions' content owner team"
+        )
+
+
+class OwnInstructionsConcurrentChange(ConcurrentChange):
+    def __init__(self) -> None:
+        ApplicationError.__init__(
+            self,
+            "the own instructions' content owner team changed while membership was checked: retry",
+        )
+
+
+class NoActiveOwnInstructionsVersion(NotFoundError):
+    def __init__(self, key: str) -> None:
+        super().__init__(f"own instructions {key!r} have no active version")
